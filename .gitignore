@@ -1,0 +1,15 @@
+# Environment variables - KABHI PUSH MAT KARNA
+.env
+.env.local
+.env.production
+
+# Dependencies
+**/node_modules/
+
+# Logs
+logs/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
