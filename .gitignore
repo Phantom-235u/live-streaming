@@ -13,3 +13,6 @@ logs/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Antigravity agent context (local only)
+.agents/
