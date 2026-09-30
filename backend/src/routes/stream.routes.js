@@ -4,13 +4,13 @@ const protect = require('../middlewares/auth.middleware')
 const { createStream, getAllStreams, getStreamById, endStream } = require('../controllers/stream.controller');
 
 
-router.post('/streams', protect, createStream)
+router.post('/', protect, createStream)
 
-router.get('/streams', getAllStreams)
+router.get('/', getAllStreams)
 
-router.get('/streams/:id', getStreamById)
+router.get('/:id', getStreamById)
 
-router.delete('/streams/:id', protect, endStream)
+router.delete('/:id', protect, endStream)
 
 
 module.exports = router
