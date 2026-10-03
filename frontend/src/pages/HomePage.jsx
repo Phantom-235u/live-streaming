@@ -8,21 +8,42 @@
 // Public page hai — koi bhi dekh sakta hai, login zaroori nahi
 // ─────────────────────────────────────────────────────────────────
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { Eye, Radio } from 'lucide-react'
+import { Eye, Radio, Globe } from 'lucide-react'
 
 // ─────────────────────────────────────────────────────────────────
-// Helper: Username se consistent color generate karo (avatar ke liye)
-// Same username → hamesha same color
+// Helper: Username se consistent aur BEAUTIFUL color generate karo
+// Dark mode ke hisaab se soft/pastel colors ache lagte hain (HSL use karke)
 // ─────────────────────────────────────────────────────────────────
 function getRandomColor(str) {
     let hash = 0;
     for (let i = 0; i < str.length; i++) {
         hash = str.charCodeAt(i) + ((hash << 5) - hash);
     }
-    const color = `#${(hash & 0x00FFFFFF).toString(16).toUpperCase().padStart(6, '0')}`;
-    return color;
+    // HSL (Hue, Saturation, Lightness)
+    // Hue: 0-360 (Koi bhi color)
+    // Saturation: 65% (Kafi colorful par chubhnewala nahi)
+    // Lightness: 60% (Dark mode pe bright but soft dikhega)
+    const hue = Math.abs(hash) % 360;
+    return `hsl(${hue}, 65%, 60%)`;
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Helper: Time Ago (e.g. "1 hr ago", "2 days ago")
+// ─────────────────────────────────────────────────────────────────
+function formatTimeAgo(dateString) {
+    if (!dateString) return '';
+    const diffSec = Math.floor((new Date() - new Date(dateString)) / 1000);
+    const diffMin = Math.floor(diffSec / 60);
+    const diffHr = Math.floor(diffMin / 60);
+    const diffDays = Math.floor(diffHr / 24);
+
+    if (diffSec < 60) return "Just now";
+    if (diffMin < 60) return `${diffMin} min ago`;
+    if (diffHr < 24) return `${diffHr} hr ago`;
+    if (diffDays === 1) return "Yesterday";
+    return `${diffDays} days ago`;
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -40,30 +61,53 @@ function StreamCard({ stream }) {
         // stream._id → MongoDB ka unique ID
         <Link to={`/stream/${stream._id}`} className="stream-card" style={{ textDecoration: 'none' }}>
 
-            {/* Thumbnail — gradient background with streamer's color */}
-            <div className="stream-thumbnail" style={{ background: `linear-gradient(135deg, ${color}55, ${color}22)` }}>
-                {/* Avatar — username ka pehla letter */}
-                <div className="stream-avatar" style={{ background: color }}>
-                    {streamerUsername.charAt(0).toUpperCase()}
-                </div>
+            {/* Thumbnail — Random Image based on Stream ID */}
+            <div className="stream-thumbnail">
+                <img 
+                    src={`https://picsum.photos/seed/${stream._id}/320/180`} 
+                    alt="Stream Thumbnail" 
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
 
-                {/* LIVE badge — sirf tab dikhega jab stream.status === 'live' */}
-                {stream.status === 'live' && <span className="live-badge">● LIVE</span>}
+                {/* Top Left Badge: LIVE ya phir Time Ago */}
+                {stream.status === 'live' ? (
+                    <span className="live-badge">● LIVE</span>
+                ) : (
+                    <span className="time-ago-badge">{formatTimeAgo(stream.createdAt)}</span>
+                )}
 
                 {/* Viewer count — bottom right */}
                 <span className="viewer-count">
                     <Eye size={12} style={{ marginRight: '4px' }} />
                     {(stream.viewers || 0).toLocaleString()}
-                    {/* toLocaleString → 1234 ko "1,234" format mein dikhata hai */}
                 </span>
             </div>
 
-            {/* Stream Info — title, streamer name, category */}
-            <div className="stream-info">
-                <p className="stream-title">{stream.title || 'Untitled Stream'}</p>
-                <p className="stream-streamer">{streamerUsername}</p>
-                <span className="stream-category">Just Chatting</span>
-                {/* Category abhi hardcoded hai — future mein stream model mein add hoga */}
+            {/* Stream Info — YouTube Style (Avatar + Text) */}
+            <div className="stream-info" style={{ display: 'flex', gap: '12px', padding: '12px' }}>
+                <div 
+                    className="stream-avatar" 
+                    style={{ 
+                        background: color, 
+                        width: '36px', 
+                        height: '36px', 
+                        minWidth: '36px', 
+                        fontSize: '1.2rem', 
+                        borderRadius: '50%',
+                        boxShadow: `0 2px 8px ${color}40`
+                    }}
+                >
+                    {streamerUsername.charAt(0).toUpperCase()}
+                </div>
+                
+                <div className="stream-text" style={{ flex: 1, minWidth: 0 }}>
+                    <p className="stream-title" style={{ margin: '0 0 4px 0', fontSize: '0.95rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {stream.title || 'Untitled Stream'}
+                    </p>
+                    <p className="stream-streamer" style={{ margin: 0, fontSize: '0.82rem', color: '#aaa' }}>
+                        {streamerUsername}
+                    </p>
+                </div>
             </div>
         </Link>
     )
@@ -73,25 +117,77 @@ function StreamCard({ stream }) {
 // HomePage — Main Component
 // ─────────────────────────────────────────────────────────────────
 function HomePage() {
-    const [streams, setStreams] = useState([])      // Backend se aaye streams
-    const [loading, setLoading] = useState(true)    // Data load ho raha hai?
+    const [liveStreams, setLiveStreams] = useState([])     // Backend se aaye LIVE streams
+    const [pastStreams, setPastStreams] = useState([])     // Backend se aaye ENDED streams
+    const [loading, setLoading] = useState(true)           // Data load ho raha hai?
+
+    // ── Seamless Video Loop (Dual crossfade technique) ─────────────
+    // 2 video elements — jab ek khatam hone wali ho, doosri fade-in hoti hai
+    const vid1Ref = useRef(null)
+    const vid2Ref = useRef(null)
+    const activeRef = useRef(1) // Track kaun si video currently active hai
+
+    useEffect(() => {
+        const v1 = vid1Ref.current
+        const v2 = vid2Ref.current
+        if (!v1 || !v2) return
+
+        v2.style.opacity = '0' // v2 start pe hidden
+        v1.style.opacity = '0.85'
+
+        // Crossfade logic
+        const handleTimeUpdate = (activeVid, nextVid, activeNum) => {
+            if (!activeVid.duration) return
+            const timeLeft = activeVid.duration - activeVid.currentTime
+
+            if (timeLeft < 1.5 && activeRef.current === activeNum) {
+                activeRef.current = activeNum === 1 ? 2 : 1 // Switch
+                nextVid.currentTime = 0
+                nextVid.play()
+                // Smooth crossfade
+                nextVid.style.transition = 'opacity 1.5s ease'
+                activeVid.style.transition = 'opacity 1.5s ease'
+                nextVid.style.opacity = '0.85'
+                activeVid.style.opacity = '0'
+            }
+        }
+
+        const onUpdate1 = () => handleTimeUpdate(v1, v2, 1)
+        const onUpdate2 = () => handleTimeUpdate(v2, v1, 2)
+
+        v1.addEventListener('timeupdate', onUpdate1)
+        v2.addEventListener('timeupdate', onUpdate2)
+
+        return () => {
+            v1.removeEventListener('timeupdate', onUpdate1)
+            v2.removeEventListener('timeupdate', onUpdate2)
+        }
+    }, [])
 
     // ── Backend se streams fetch karo (page load pe ek baar) ──────────
     useEffect(() => {
         async function fetchStreams() {
             try {
-                // Public route — koi token nahi chahiye
-                const res = await fetch('http://localhost:5000/api/v1/streams')
-                const data = await res.json()
-                if (res.ok) {
-                    setStreams(data.data || [])
-                    // data.data → ApiResponse wrapper ke andar actual array hota hai
+                // Dono endpoints ek saath fetch karo (Performance ke liye Promise.all)
+                const [liveRes, pastRes] = await Promise.all([
+                    fetch('http://localhost:5000/api/v1/streams?status=live', { cache: 'no-store' }),
+                    fetch('http://localhost:5000/api/v1/streams?status=ended', { cache: 'no-store' })
+                ])
+                
+                if (liveRes.ok) {
+                    const liveData = await liveRes.json()
+                    setLiveStreams(liveData.data || [])
+                }
+                
+                if (pastRes.ok) {
+                    const pastData = await pastRes.json()
+                    // Sirf latest 8 past streams dikhaenge home page pe taaki page lamba na ho jaye
+                    setPastStreams((pastData.data || []).slice(0, 8))
                 }
             } catch (err) {
                 console.error("Failed to fetch streams:", err)
-                // Error dikhane ki zaroorat nahi — empty state handle ho jaata hai
             } finally {
-                setLoading(false) // Chahe error ho ya success — loading band karo
+                setLoading(false)
             }
         }
         fetchStreams()
@@ -103,6 +199,15 @@ function HomePage() {
 
             {/* ═══ HERO SECTION ═══ */}
             <section className="hero">
+                
+                {/* ✨ Starry Background */}
+                <div className="hero-stars"></div>
+
+                {/* 🎬 Seamless Dual-Video Crossfade Background */}
+                <video ref={vid1Ref} className="hero-bg-video" autoPlay muted playsInline src="/hero-bg.mp4"></video>
+                <video ref={vid2Ref} className="hero-bg-video" muted playsInline src="/hero-bg.mp4"></video>
+                <div className="hero-bg-overlay"></div>
+
                 <div className="hero-content">
                     <p className="hero-eyebrow">
                         <Radio size={14} style={{ marginRight: '6px' }} />
@@ -141,7 +246,7 @@ function HomePage() {
                     <div style={{ display: 'flex', justifyContent: 'center', padding: '3rem 0' }}>
                         <span className="spinner" style={{ width: '30px', height: '30px', borderTopColor: '#7c3aed' }}></span>
                     </div>
-                ) : streams.length === 0 ? (
+                ) : liveStreams.length === 0 ? (
                     // Koi stream nahi → user ko encourage karo
                     <div style={{ textAlign: 'center', padding: '3rem 0', color: '#888' }}>
                         <p>No streams are currently live.</p>
@@ -152,13 +257,26 @@ function HomePage() {
                 ) : (
                     // Streams grid — har stream ke liye ek StreamCard
                     <div className="streams-grid">
-                        {streams.map(stream => (
-                            // key prop → React ko list mein items identify karne ke liye zaroori
+                        {liveStreams.map(stream => (
                             <StreamCard key={stream._id} stream={stream} />
                         ))}
                     </div>
                 )}
             </section>
+
+            {/* ═══ RECENT / PAST STREAMS SECTION ═══ */}
+            {!loading && pastStreams.length > 0 && (
+                <section className="streams-section" style={{ marginTop: '2rem' }}>
+                    <div className="section-header">
+                        <h2>Recent Broadcasts</h2>
+                    </div>
+                    <div className="streams-grid">
+                        {pastStreams.map(stream => (
+                            <StreamCard key={stream._id} stream={stream} />
+                        ))}
+                    </div>
+                </section>
+            )}
 
         </div>
     )

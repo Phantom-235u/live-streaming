@@ -40,21 +40,20 @@ function DashboardPage() {
         async function fetchStreams() {
             try {
                 const token = localStorage.getItem('token')
-                // Backend GET /streams → sab streams deta hai
-                // Isliye frontend pe filter lagaya hai (neeche dekho)
+                // ?status nahi → sare streams (live + scheduled + ended)
+                // Kyunki dashboard pe apne SARE streams dikhane hain
                 const res = await fetch('http://localhost:5000/api/v1/streams', {
                     headers: { Authorization: `Bearer ${token}` }
                 })
                 const data = await res.json()
                 if (res.ok) {
-                    // Backend sab streams deta hai — sirf apne streams filter karo
-                    // stream.streamer populated object ho sakta hai ya raw ID
+                    // Backend sab streamers ke streams deta hai — sirf apne filter karo
                     const allStreams = data.data || []
-                    const myStreams = allStreams.filter(s =>
-                        (s.streamer?._id || s.streamer) === user?._id
-                        // s.streamer?._id → jab backend ne .populate() kiya ho (object milta hai)
-                        // s.streamer      → jab raw ObjectId string ho
-                    )
+                    const myStreams = allStreams.filter(s => {
+                        // streamer populated object hoga (backend mein .populate() kiya hai)
+                        const streamerId = s.streamer?._id?.toString() || s.streamer?.toString()
+                        return streamerId === user?._id?.toString()
+                    })
                     setStreams(myStreams)
                 }
             } catch {
@@ -66,6 +65,21 @@ function DashboardPage() {
         fetchStreams()
     }, [])
     // [] → sirf ek baar (mount pe) — user login ke baad dashboard khulta hai
+
+    // ── Stream End / Cancel karo ────────────────────────────────────────
+    async function handleEndStream(streamId) {
+        try {
+            const token = localStorage.getItem('token')
+            const res = await fetch(`http://localhost:5000/api/v1/streams/${streamId}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${token}` }
+            })
+            if (res.ok) {
+                // UI se stream hatao — dobara fetch ki zaroorat nahi
+                setStreams(prev => prev.filter(s => s._id !== streamId))
+            }
+        } catch {}
+    }
 
     // ── Stream Key Copy to Clipboard ───────────────────────────────────
     async function copyStreamKey() {
@@ -212,10 +226,9 @@ function DashboardPage() {
                             </Link>
                         </div>
                     ) : (
-                        // Streams list — sirf pehle 5 dikhao
+                        // Streams list — saare dikhao
                         <div className="dash-streams-list">
-                            {streams.slice(0, 5).map((stream) => (
-                                // .slice(0, 5) → array ka pehla 5 elements lo
+                            {streams.map((stream) => (
                                 <div className="dash-stream-item" key={stream._id}>
                                     <div className="dash-stream-info">
                                         <span className="dash-stream-title">{stream.title || 'Untitled Stream'}</span>
@@ -231,6 +244,13 @@ function DashboardPage() {
                                         <span className="dash-stream-viewers">
                                             <Eye size={13} /> {stream.viewers || 0}
                                         </span>
+                                        {/* End/Cancel/Delete button */}
+                                        <button
+                                            className="btn-end-stream"
+                                            onClick={() => handleEndStream(stream._id)}
+                                        >
+                                            {stream.status === 'live' ? '⏹ End' : stream.status === 'scheduled' ? '🗑 Cancel' : '🗑 Delete'}
+                                        </button>
                                         <ChevronRight size={16} color="#444" />
                                     </div>
                                 </div>

@@ -7,6 +7,7 @@ const redisClient = require('./src/config/redis')
 const app = require('./src/app');
 const connectDB = require('./src/config/db');
 const initSocket = require('./src/socket/socket')
+const nms = require('./src/config/mediaServer')
 
 const PORT = process.env.PORT || 5000;
 
@@ -24,10 +25,24 @@ const io = new Server(server, {
 // Socket handlers initialize karo
 initSocket(io)
 
+const Stream = require('./src/models/stream.model')
+
 connectDB()
-    .then(() => {
+    .then(async () => {
+        // ── Clean up Ghost Streams ──
+        // Agar server crash hoke restart hua hai, toh purani "live" streams stuck ho jati hain
+        // Un sabko 'ended' mark kar do taaki homepage saaf rahe
+        try {
+            await Stream.updateMany({ status: 'live' }, { $set: { status: 'ended' } })
+            console.log('🧹 Cleaned up ghost streams on startup')
+        } catch(err) {
+            console.log('Failed to clean ghost streams', err)
+        }
+
         server.listen(PORT, () => {
+            nms.run()
             console.log(`Server is running on port ${PORT}`)
+            console.log('RTMP server running on port 1935 🎥')
             console.log(`Socket.io ready ⚡`)
         })
     })

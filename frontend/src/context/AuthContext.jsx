@@ -64,8 +64,9 @@ export function AuthProvider({ children }) {
                     localStorage.removeItem('token')
                 }
             } catch {
-                // Network error → safe side pe jaake token hata do
-                localStorage.removeItem('token')
+                // Network error (server is down/restarting) → token mat hatao
+                // Agli baar server on hoga toh auto-login ho jayega
+                console.error("Auth verify failed: Network error")
             } finally {
                 // Chahe success ho ya fail — loading false karo
                 // 'finally' matlab: yeh HAMESHA chalega
