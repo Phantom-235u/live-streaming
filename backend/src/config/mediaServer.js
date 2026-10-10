@@ -118,10 +118,14 @@ function spawnFFmpeg(streamKey, capturedStreamId, outputDir, restartCount = 0) {
         // ── HLS OUTPUT ───────────────────────────────────────────────────────────
         '-f', 'hls',
         '-hls_time', '2',             // 2 seconds per segment
-        '-hls_list_size', '3',        // VERY AGGRESSIVE: Only keep 3 segments in the m3u8 playlist!
-        '-hls_flags', 'delete_segments', // Disk space aur loops bachane ke liye purane delete karne hi honge. 
-                                         // 404 errors pehle isliye aaye the kyunki HLS.js playlist ke bahar seek kar raha tha.
-        `${outputDir}/index.m3u8`
+        '-hls_list_size', '0',        // VOD SUPPORT: 0 means keep all segments (playlist will grow)
+        `${outputDir}/index.m3u8`,
+
+        // ── THUMBNAIL OUTPUT (Har 10 sec mein update) ────────────────────────────
+        '-f', 'image2',               // Image format
+        '-update', '1',               // Ek hi file ko baar-baar overwrite karo
+        '-r', '1/10',                 // Har 10 second mein 1 frame (1 divided by 10)
+        `${outputDir}/thumbnail.jpg`
     ], {
         stdio: ['pipe', 'pipe', 'pipe']
     })
@@ -133,9 +137,11 @@ function spawnFFmpeg(streamKey, capturedStreamId, outputDir, restartCount = 0) {
     const ffmpegStartTime = Date.now()
 
     ffmpeg.stderr.on('data', (data) => {
-        // DEBUG: SAB kuch log karo — crash ka exact reason dhundhne ke liye
-        // (baad mein filter lagayenge jab issue fix ho jaye)
-        console.log('[FFmpeg]', data.toString().trim())
+        const log = data.toString().trim()
+        // Terminal spam rokne ke liye frame/size updates hide karo
+        if (!log.startsWith('frame=') && !log.startsWith('size=')) {
+            console.log('[FFmpeg]', log)
+        }
     })
 
     ffmpeg.on('close', async (code) => {
@@ -228,7 +234,7 @@ nms.on('prePublish', async (session) => {
         console.log('[RTMP] streamKey:', streamKey)
 
         // OBS connected — track karo (PEHLE karo — FFmpeg spawn se pehle)
-        activePublishers.set(streamKey, true)
+        activePublishers.set(streamKey, { sessionId: session.id, streamId: null })
 
         // Step 1: User verify karo
         const user = await User.findOne({ streamKey })
@@ -260,12 +266,16 @@ nms.on('prePublish', async (session) => {
             })
         }
 
-        // Step 3: Output folder COMPLETELY saaf karo
-        // KEY FIX: clearOutputDir helper use karo — guaranteed saaf
-        const outputDir = path.join(hlsPath, 'live', streamKey)
-        clearOutputDir(outputDir)
-
         const capturedStreamId = updatedStream?._id?.toString()
+        
+        // Save streamId in activePublishers so we can look it up later to force disconnect
+        const pubData = activePublishers.get(streamKey)
+        if (pubData) pubData.streamId = capturedStreamId
+
+        // Step 3: Output folder COMPLETELY saaf karo
+        // KEY FIX (VOD): Ab folder ka naam streamKey nahi, unique stream ID hai
+        const outputDir = path.join(hlsPath, 'live', capturedStreamId || streamKey)
+        clearOutputDir(outputDir)
 
         // Step 4: FFmpeg spawn karo
         // DELAY: 2s→3s badhaya — NVENC ko initialize hone mein thoda zyada time chahiye
@@ -335,9 +345,17 @@ nms.on('donePublish', async (session) => {
                 } catch (e) {}
             }
 
-            // Safety: 5s baad force kill
+            // Safety: 5s baad force kill (Windows ke liye taskkill zaroori hota hai kabhi kabhi)
             setTimeout(() => {
-                try { if (!proc.killed) proc.kill() } catch (e) {}
+                try { 
+                    if (!proc.killed) {
+                        console.log(`[FFmpeg] Force killing zombie process ${proc.pid}...`)
+                        const { exec } = require('child_process')
+                        exec(`taskkill /pid ${proc.pid} /f /t`, (err) => {
+                            if (err) proc.kill('SIGKILL') // Fallback
+                        })
+                    }
+                } catch (e) {}
             }, 5000)
         }
 
@@ -347,6 +365,41 @@ nms.on('donePublish', async (session) => {
         console.error('[RTMP] donePublish error:', err.message)
     }
 })
+
+// ── EXPORT CUSTOM METHOD TO DROP OBS FROM WEB UI ─────────────────────────────
+nms.forceDisconnectOBS = (streamId) => {
+    let found = false
+    for (const [key, data] of activePublishers.entries()) {
+        if (data && data.streamId === streamId?.toString()) {
+            found = true
+            console.log(`[RTMP] Web UI requested stream end. Force dropping OBS session: ${data.sessionId}`);
+            const session = nms.getSession(data.sessionId);
+            if (session) {
+                session.reject(); // Drops OBS connection, automatically firing donePublish!
+                console.log(`[RTMP] OBS session ${data.sessionId} rejected successfully.`)
+            } else {
+                // Session not found in NMS — OBS might already be disconnected
+                console.warn(`[RTMP] Session ${data.sessionId} not found in NMS. OBS may have already disconnected.`)
+                // Still clean up our maps
+                const streamData = activeStreams.get(key)
+                if (streamData?.process && !streamData.process.killed) {
+                    try {
+                        streamData.process.stdin.write('q')
+                        streamData.process.stdin.end()
+                    } catch(e) {
+                        const { exec } = require('child_process')
+                        exec(`taskkill /pid ${streamData.process.pid} /f /t`)
+                    }
+                }
+                activePublishers.delete(key)
+                activeStreams.delete(key)
+            }
+        }
+    }
+    if (!found) {
+        console.warn(`[RTMP] forceDisconnectOBS: No active OBS publisher found for streamId: ${streamId}`)
+    }
+}
 
 module.exports = nms
 

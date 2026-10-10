@@ -34,6 +34,7 @@ function DashboardPage() {
     // true → "Copied!" feedback dikhao (2 seconds ke baad false ho jaata hai)
 
     const [loadingStreams, setLoadingStreams] = useState(true)
+    const [endingStreamId, setEndingStreamId] = useState(null) // Jis stream ko delete kar rahe hain uska ID
 
     // ── User ke apne streams fetch karo ───────────────────────────────
     useEffect(() => {
@@ -67,18 +68,38 @@ function DashboardPage() {
     // [] → sirf ek baar (mount pe) — user login ke baad dashboard khulta hai
 
     // ── Stream End / Cancel karo ────────────────────────────────────────
-    async function handleEndStream(streamId) {
+    async function handleEndStream(stream) {
+        setEndingStreamId(stream._id)
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch(`http://localhost:5000/api/v1/streams/${streamId}`, {
+            // Agar pehle se ended hai toh delete hogi, warna sirf end hogi
+            const url = stream.status === 'ended' 
+                ? `http://localhost:5000/api/v1/streams/${stream._id}?permanent=true`
+                : `http://localhost:5000/api/v1/streams/${stream._id}`
+
+            const res = await fetch(url, {
                 method: 'DELETE',
                 headers: { Authorization: `Bearer ${token}` }
             })
             if (res.ok) {
-                // UI se stream hatao — dobara fetch ki zaroorat nahi
-                setStreams(prev => prev.filter(s => s._id !== streamId))
+                const data = await res.json()
+                if (data.data === null) {
+                    // Permanently deleted
+                    setStreams(prev => prev.filter(s => s._id !== stream._id))
+                } else {
+                    // Status changed to ended
+                    setStreams(prev => prev.map(s => s._id === stream._id ? { ...s, status: 'ended' } : s))
+                }
+            } else {
+                const errData = await res.json()
+                alert("Dashboard Error: " + (errData.message || JSON.stringify(errData)))
             }
-        } catch {}
+        } catch (err) {
+            console.error('Failed to end stream:', err)
+            alert("Dashboard Network Error: " + err.message)
+        } finally {
+            setEndingStreamId(null)
+        }
     }
 
     // ── Stream Key Copy to Clipboard ───────────────────────────────────
@@ -230,28 +251,37 @@ function DashboardPage() {
                         <div className="dash-streams-list">
                             {streams.map((stream) => (
                                 <div className="dash-stream-item" key={stream._id}>
-                                    <div className="dash-stream-info">
-                                        <span className="dash-stream-title">{stream.title || 'Untitled Stream'}</span>
-                                        <span className="dash-stream-date">
-                                            {new Date(stream.createdAt).toLocaleDateString()}
-                                        </span>
-                                    </div>
+                                    {/* Link add kar diya taaki user click karke StreamPage/VodPage pe jaa sake */}
+                                    <Link to={stream.status === 'live' ? `/stream/${stream._id}` : `/video/${stream._id}`} style={{ textDecoration: 'none', display: 'flex', flex: 1, flexDirection: 'column' }}>
+                                        <div className="dash-stream-info">
+                                            <span className="dash-stream-title" style={{ color: '#fff' }}>{stream.title || 'Untitled Stream'}</span>
+                                            <span className="dash-stream-date">
+                                                {new Date(stream.createdAt).toLocaleDateString()}
+                                            </span>
+                                        </div>
+                                    </Link>
+                                    
                                     <div className="dash-stream-meta">
-                                        {/* Status badge — 'live', 'ended', etc. */}
                                         <span className={`dash-stream-status ${stream.status}`}>
                                             {stream.status === 'live' ? 'Live' : stream.status}
                                         </span>
                                         <span className="dash-stream-viewers">
                                             <Eye size={13} /> {stream.viewers || 0}
                                         </span>
-                                        {/* End/Cancel/Delete button */}
                                         <button
                                             className="btn-end-stream"
-                                            onClick={() => handleEndStream(stream._id)}
+                                            disabled={endingStreamId === stream._id}
+                                            onClick={(e) => {
+                                                e.preventDefault() // Link click na ho isliye rokna zaroori hai
+                                                handleEndStream(stream)
+                                            }}
                                         >
-                                            {stream.status === 'live' ? '⏹ End' : stream.status === 'scheduled' ? '🗑 Cancel' : '🗑 Delete'}
+                                            {endingStreamId === stream._id ? '⏳' : (stream.status === 'live' ? '⏹ End' : stream.status === 'scheduled' ? '🗑 Cancel' : '🗑 Delete')}
                                         </button>
-                                        <ChevronRight size={16} color="#444" />
+                                        
+                                        <Link to={stream.status === 'live' ? `/stream/${stream._id}` : `/video/${stream._id}`}>
+                                            <ChevronRight size={16} color="#444" />
+                                        </Link>
                                     </div>
                                 </div>
                             ))}

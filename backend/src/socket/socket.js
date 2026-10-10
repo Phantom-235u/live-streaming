@@ -1,4 +1,5 @@
 const redisClient = require('../config/redis')
+const Stream = require('../models/stream.model')
 
 function initSocket(io) {
 
@@ -6,17 +7,30 @@ function initSocket(io) {
         console.log(`🔌 Socket connected: ${socket.id}`)
 
         // ── 1. Viewer stream join karta hai ──────────────────────────────
-        socket.on('join-stream', async ({ streamId }) => {
+        socket.on('join-stream', async ({ streamId, userId }) => {
             if (!streamId) return
 
             socket.join(streamId)
             console.log(`👁️  ${socket.id} joined stream: ${streamId}`)
 
-            // Redis mein viewer count badhao
+            // Redis mein concurrent viewer count badhao (Current Live)
             await redisClient.incr(`stream:${streamId}:viewers`)
             const count = await redisClient.get(`stream:${streamId}:viewers`)
 
-            // Us room ke sab logon ko updated count bhejo
+            // ── UNIQUE VIEWS TRACKING (Refresh spam rokne ke liye) ──
+            // Agar user logged in hai toh uski ID, warna uski IP address lo
+            const uniqueViewerId = userId || socket.handshake.address
+            const isNewViewer = await redisClient.sadd(`stream:${streamId}:unique_viewers`, uniqueViewerId)
+            
+            // isNewViewer === 1 matlb yeh user is stream par pehli baar aaya hai
+            if (isNewViewer === 1) {
+                // Sirf tabhi MongoDB mein "Total Views" +1 karo
+                try {
+                    await Stream.findByIdAndUpdate(streamId, { $inc: { viewers: 1 } })
+                } catch (err) {}
+            }
+
+            // Us room ke sab logon ko updated live count bhejo
             io.to(streamId).emit('viewer-count', { count: parseInt(count) })
         })
 

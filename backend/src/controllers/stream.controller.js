@@ -1,7 +1,9 @@
 const Stream = require('../models/stream.model')
 const ApiError = require('../utils/ApiError')
 const ApiResponse = require('../utils/ApiResponse')
-const redisClient = require('../config/redis')
+const nms = require('../config/mediaServer')
+const redisClient = require('../config/redis')  // Redis se live viewer count fetch karne ke liye
+
 
 
 
@@ -36,10 +38,22 @@ async function getAllStreams(req, res, next) {
         if (req.query.status) {
             filter.status = req.query.status
         }
-        const stream = await Stream.find(filter)
+        const streams = await Stream.find(filter)
             .sort({ createdAt: -1 })
-            .populate('streamer', 'name username')
-        res.status(200).json(new ApiResponse(200, stream, "All streams fetched successfully"))
+            .populate('streamer', 'name username streamKey')
+            .lean() // Plain JS object banao taaki mutate kar sakein
+            
+        // Agar stream LIVE hai toh MongoDB views ko Redis ke "concurrent" views se overwrite karo
+        for (let s of streams) {
+            if (s.status === 'live') {
+                const liveCount = await redisClient.get(`stream:${s._id}:viewers`)
+                if (liveCount !== null) {
+                    s.viewers = parseInt(liveCount)
+                }
+            }
+        }
+
+        res.status(200).json(new ApiResponse(200, streams, "All streams fetched successfully"))
     }
     catch (error) {
         return next(error)
@@ -82,18 +96,34 @@ async function endStream(req, res, next) {
             return next(new ApiError(403, 'Forbidden'))
         }
 
-        if (stream.status === 'ended') {
-            // Agar stream already ended hai, toh usko DB se hamesha ke liye delete kardo
+        const { permanent } = req.query
+
+        if (permanent === 'true') {
+            if (stream.status !== 'ended') {
+                return res.status(400).json(new ApiResponse(400, null, "Can only delete ended streams"))
+            }
             await Stream.findByIdAndDelete(streamId)
             return res.status(200).json(new ApiResponse(200, null, "Stream deleted permanently"))
         } else {
-            // Agar live ya scheduled hai, toh usko sirf end/cancel karo
+            if (stream.status === 'ended') {
+                return res.status(200).json(new ApiResponse(200, stream, "Stream already ended"))
+            }
             const updatedStream = await Stream.findByIdAndUpdate(
                 streamId,
                 { $set: { status: "ended", endedAt: Date.now() } },
                 { new: true }
             )
-            await redisClient.del('stream:' + streamId)
+
+            // OBS ko forcefully disconnect karo NMS se!
+            try {
+                if (nms && typeof nms.forceDisconnectOBS === 'function') {
+                    nms.forceDisconnectOBS(streamId)
+                }
+            } catch (nmsErr) {
+                // NMS error se API fail nahi hogi — log karke aage badho
+                console.warn('[endStream] forceDisconnectOBS error (non-fatal):', nmsErr.message)
+            }
+
             return res.status(200).json(new ApiResponse(200, updatedStream, "Stream ended"))
         }
 

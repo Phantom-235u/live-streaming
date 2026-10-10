@@ -59,14 +59,18 @@ function StreamCard({ stream }) {
     return (
         // Link → click pe /stream/:id pe jaata hai
         // stream._id → MongoDB ka unique ID
-        <Link to={`/stream/${stream._id}`} className="stream-card" style={{ textDecoration: 'none' }}>
+        <Link to={stream.status === 'live' ? `/stream/${stream._id}` : `/video/${stream._id}`} className="stream-card" style={{ textDecoration: 'none' }}>
 
-            {/* Thumbnail — Random Image based on Stream ID */}
+            {/* Thumbnail — Real frame (fallback to placeholder if not found) */}
             <div className="stream-thumbnail">
                 <img 
-                    src={`https://picsum.photos/seed/${stream._id}/320/180`} 
+                    src={`http://localhost:5000/hls/live/${stream._id}/thumbnail.jpg`} 
                     alt="Stream Thumbnail" 
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    onError={(e) => {
+                        // Fallback agar image delete ho gayi ho (ya stream old ho)
+                        e.target.src = `https://picsum.photos/seed/${stream._id}/320/180`
+                    }}
                 />
 
                 {/* Top Left Badge: LIVE ya phir Time Ago */}

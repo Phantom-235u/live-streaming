@@ -26,6 +26,7 @@ import RegisterPage from './pages/RegisterPage'
 import DashboardPage from './pages/DashboardPage'
 import StreamPage from './pages/StreamPage'
 import GoLivePage from './pages/GoLivePage'
+import VodPage from './pages/VodPage'
 
 function App() {
     return (
@@ -75,6 +76,9 @@ function App() {
                         :id → dynamic part hai, MongoDB ka _id aata hai yahan
                         Example: /stream/64abc123def456 */}
                     <Route path='/stream/:id' element={<StreamPage />} />
+
+                    {/* VOD / Recording Route (Public) */}
+                    <Route path='/video/:id' element={<VodPage />} />
                 </Routes>
             </AuthProvider>
         </BrowserRouter>

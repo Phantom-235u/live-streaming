@@ -57,8 +57,8 @@ function GoLivePage() {
             // ✅ Stream ban gayi!
             // data.data → naya bana stream object (MongoDB se)
             // data.data._id → stream ka unique ID
-            navigate(`/stream/${data.data._id}`)
-            // Seedha stream page pe le jaao taaki streamer apna live dekh sake
+            navigate(`/stream/${data.data._id}`, { replace: true })
+            // { replace: true } se history replace hoti hai, taaki "Back" dabane pe wapis Setup page na khule
 
         } catch (err) {
             setError('Unable to connect to server.')

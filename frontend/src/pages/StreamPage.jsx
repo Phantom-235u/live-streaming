@@ -18,11 +18,11 @@ import { useState, useEffect, useRef } from 'react'
 // useEffect → side effects ke liye (API calls, socket connect, event listeners)
 // useRef    → DOM elements ya mutable values store karne ke liye (re-render nahi karta)
 
-import { useParams } from 'react-router-dom'
+import { useParams, useNavigate } from 'react-router-dom'
 // useParams → URL se :id nikalta hai
 // Example: URL = /stream/64abc123 → const { id } = useParams() → id = "64abc123"
 
-import { Eye, Users, Shield, Heart, Send, Smile, Play, Pause, VolumeX, Volume2, Maximize } from 'lucide-react'
+import { Eye, Users, Shield, Heart, Send, Smile, Play, Pause, VolumeX, Volume2, Maximize, ArrowLeft } from 'lucide-react'
 import { io } from 'socket.io-client'
 // io → Socket.io client function — server se connect karne ke liye
 
@@ -48,6 +48,7 @@ function getRandomColor(str) {
 
 function StreamPage() {
     const { id } = useParams()          // URL se stream ID nikalo
+    const navigate = useNavigate()      // Navigate karne ke liye
     const { user } = useAuth()          // Logged in user (ya null)
 
     // ── State variables ───────────────────────────────────────────────
@@ -66,6 +67,7 @@ function StreamPage() {
     const [isMuted, setIsMuted] = useState(true)
     const [showControls, setShowControls] = useState(false)
     const [showEndConfirm, setShowEndConfirm] = useState(false) // Popup state
+    const [isEnding, setIsEnding] = useState(false) // API call state rokne ke liye
 
     // ── Refs — re-render nahi karte, but value yaad rakhte hain ──────
     const socketRef = useRef(null)
@@ -93,7 +95,7 @@ function StreamPage() {
         if (!videoRef.current) return
 
         // HLS URL — Express static server (port 5000) se serve hoti hai
-        const hlsUrl = `http://localhost:5000/hls/live/${stream.streamer?.streamKey}/index.m3u8`
+        const hlsUrl = `http://localhost:5000/hls/live/${stream._id}/index.m3u8`
 
         let hlsInstance = null
 
@@ -277,7 +279,10 @@ function StreamPage() {
 
         // Server ko batao: "main is stream ka room join karna chahta hoon"
         // Server socket.js mein 'join-stream' event handle karta hai
-        socket.emit('join-stream', { streamId: id })
+        socket.emit('join-stream', { 
+            streamId: id, 
+            userId: user?._id 
+        })
         // emit → event bhejte hain server ko
 
         // Server se viewer count sunna shuru karo
@@ -355,6 +360,8 @@ function StreamPage() {
 
     // ── 7. Handle Stream End by Owner ─────────────────────────────────
     async function handleEndStream() {
+        if (isEnding) return // Double-click prevention
+        setIsEnding(true)
         try {
             const token = localStorage.getItem('token')
             const res = await fetch(`http://localhost:5000/api/v1/streams/${id}`, {
@@ -363,10 +370,18 @@ function StreamPage() {
             })
             if (res.ok) {
                 setShowEndConfirm(false)
-                // Polling apne aap state 'ended' catch kar legi 5 seconds mein!
+                // TURANT local state update karo taaki 'End Stream' button gayab ho jaye
+                // (Polling ka 5 second wait na karna pade)
+                setStream(prev => ({ ...prev, status: 'ended' }))
+            } else {
+                const errData = await res.json()
+                alert("Server returned error: " + (errData.message || JSON.stringify(errData)))
             }
         } catch (err) {
             console.error("Failed to end stream:", err)
+            alert("Network error: " + err.message)
+        } finally {
+            setIsEnding(false)
         }
     }
 
@@ -405,6 +420,17 @@ function StreamPage() {
 
             {/* ═══ LEFT SIDE ═══ */}
             <div className="stream-main">
+
+                {/* Back Button (Top Left) */}
+                <div style={{ marginBottom: '10px' }}>
+                    <button 
+                        className="btn-back-stream" 
+                        onClick={() => navigate('/')}
+                    >
+                        <ArrowLeft size={16} />
+                        Back to Home
+                    </button>
+                </div>
 
                 {/* Video Player — abhi placeholder hai
                     Step 3 (RTMP) mein yahan actual video player lagega (HLS.js/Video.js) */}
@@ -564,18 +590,41 @@ function StreamPage() {
                     ) : (
                         // Messages list — index key use kar rahe hain
                         // (ideal hota message ID use karna, future improvement)
-                        messages.map((msg, index) => (
-                            <div key={index} className="chat-message-item">
-                                {/* Username — unique color har user ke liye */}
-                                <span
-                                    className="chat-username"
-                                    style={{ color: getRandomColor(msg.username) }}
-                                >
-                                    {msg.username}
-                                </span>
-                                <span className="chat-text">{msg.message}</span>
-                            </div>
-                        ))
+                        messages.map((msg, index) => {
+                            // Logic: Kya pichla message bhi ishi user ne bheja tha?
+                            const isSameUser = index > 0 && messages[index - 1].username === msg.username
+                            
+                            const timeString = msg.timestamp 
+                                ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
+                                : ''
+                            const userColor = getRandomColor(msg.username)
+                            
+                            return (
+                                <div key={index} className={`chat-message-item ${isSameUser ? 'same-user' : ''}`}>
+                                    {/* Agar same user hai, toh avatar nahi dikhayenge, sirf ek empty spacer denge */}
+                                    {isSameUser ? (
+                                        <div className="chat-avatar-spacer"></div>
+                                    ) : (
+                                        <div className="chat-avatar" style={{ background: userColor }}>
+                                            {msg.username.charAt(0).toUpperCase()}
+                                        </div>
+                                    )}
+
+                                    <div className="chat-message-content">
+                                        {/* Same user pe naam aur time bhi hide karenge */}
+                                        {!isSameUser && (
+                                            <div className="chat-message-header">
+                                                <span className="chat-username" style={{ color: userColor }}>
+                                                    {msg.username}
+                                                </span>
+                                                <span className="chat-timestamp">{timeString}</span>
+                                            </div>
+                                        )}
+                                        <span className="chat-text">{msg.message}</span>
+                                    </div>
+                                </div>
+                            )
+                        })
                     )}
                     {/* Invisible div — scrollIntoView() isko target karta hai */}
                     <div ref={messagesEndRef} />
@@ -649,8 +698,10 @@ function StreamPage() {
                             </p>
                         </div>
                         <div className="stream-modal-actions">
-                            <button className="btn-modal-cancel" onClick={() => setShowEndConfirm(false)}>Cancel</button>
-                            <button className="btn-modal-danger" onClick={handleEndStream}>Yes, End Stream</button>
+                            <button className="btn-modal-cancel" onClick={() => setShowEndConfirm(false)} disabled={isEnding}>Cancel</button>
+                            <button className="btn-modal-danger" onClick={handleEndStream} disabled={isEnding}>
+                                {isEnding ? 'Ending...' : 'Yes, End Stream'}
+                            </button>
                         </div>
                     </div>
                 </div>
