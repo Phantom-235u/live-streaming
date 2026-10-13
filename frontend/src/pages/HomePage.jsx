@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { Eye, Radio, Globe } from 'lucide-react'
+import { Eye, Radio, Globe, Calendar } from 'lucide-react'
 
 // ─────────────────────────────────────────────────────────────────
 // Helper: Username se consistent aur BEAUTIFUL color generate karo
@@ -52,14 +52,14 @@ function formatTimeAgo(dateString) {
 // ─────────────────────────────────────────────────────────────────
 function StreamCard({ stream }) {
     const streamerUsername = stream.streamer?.username || 'Unknown'
-    // ?. → optional chaining: agar streamer null ho toh crash nahi hoga
-
     const color = getRandomColor(streamerUsername)
+    const isLive = stream.status === 'live'
+    const isScheduled = stream.status === 'scheduled'
+    const streamUrl = (isLive || isScheduled) ? `/stream/${stream._id}` : `/video/${stream._id}`
 
     return (
-        // Link → click pe /stream/:id pe jaata hai
-        // stream._id → MongoDB ka unique ID
-        <Link to={stream.status === 'live' ? `/stream/${stream._id}` : `/video/${stream._id}`} className="stream-card" style={{ textDecoration: 'none' }}>
+        // Link → click pe live/scheduled stream ke liye /stream/:id pe aur VOD ke liye /video/:id pe jaata hai
+        <Link to={streamUrl} className="stream-card" style={{ textDecoration: 'none' }}>
 
             {/* Thumbnail — Real frame (fallback to placeholder if not found) */}
             <div className="stream-thumbnail">
@@ -68,23 +68,43 @@ function StreamCard({ stream }) {
                     alt="Stream Thumbnail" 
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     onError={(e) => {
-                        // Fallback agar image delete ho gayi ho (ya stream old ho)
                         e.target.src = `https://picsum.photos/seed/${stream._id}/320/180`
                     }}
                 />
 
-                {/* Top Left Badge: LIVE ya phir Time Ago */}
-                {stream.status === 'live' ? (
+                {/* Top Left Badge: LIVE, SCHEDULED, ya phir Time Ago */}
+                {isLive ? (
                     <span className="live-badge">● LIVE</span>
+                ) : isScheduled ? (
+                    <span className="scheduled-badge" style={{
+                        position: 'absolute',
+                        top: '10px',
+                        left: '10px',
+                        background: '#3b82f6',
+                        color: '#fff',
+                        padding: '3px 8px',
+                        borderRadius: '5px',
+                        fontSize: '0.75rem',
+                        fontWeight: '700',
+                        boxShadow: '0 2px 8px rgba(0,0,0,0.5)'
+                    }}>
+                        📅 SCHEDULED
+                    </span>
                 ) : (
                     <span className="time-ago-badge">{formatTimeAgo(stream.createdAt)}</span>
                 )}
 
-                {/* Viewer count — bottom right */}
-                <span className="viewer-count">
-                    <Eye size={12} style={{ marginRight: '4px' }} />
-                    {(stream.viewers || 0).toLocaleString()}
-                </span>
+                {/* Viewer count ya Scheduled time */}
+                {isScheduled && stream.scheduledAt ? (
+                    <span className="viewer-count" style={{ background: 'rgba(0,0,0,0.75)', color: '#93c5fd' }}>
+                        {new Date(stream.scheduledAt).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                ) : (
+                    <span className="viewer-count">
+                        <Eye size={12} style={{ marginRight: '4px' }} />
+                        {(stream.viewers || 0).toLocaleString()}
+                    </span>
+                )}
             </div>
 
             {/* Stream Info — YouTube Style (Avatar + Text) */}
@@ -121,9 +141,10 @@ function StreamCard({ stream }) {
 // HomePage — Main Component
 // ─────────────────────────────────────────────────────────────────
 function HomePage() {
-    const [liveStreams, setLiveStreams] = useState([])     // Backend se aaye LIVE streams
-    const [pastStreams, setPastStreams] = useState([])     // Backend se aaye ENDED streams
-    const [loading, setLoading] = useState(true)           // Data load ho raha hai?
+    const [liveStreams, setLiveStreams] = useState([])           // Backend se aaye LIVE streams
+    const [scheduledStreams, setScheduledStreams] = useState([]) // Backend se aaye SCHEDULED streams
+    const [pastStreams, setPastStreams] = useState([])           // Backend se aaye ENDED streams
+    const [loading, setLoading] = useState(true)                 // Data load ho raha hai?
 
     // ── Seamless Video Loop (Dual crossfade technique) ─────────────
     // 2 video elements — jab ek khatam hone wali ho, doosri fade-in hoti hai
@@ -172,9 +193,10 @@ function HomePage() {
     useEffect(() => {
         async function fetchStreams() {
             try {
-                // Dono endpoints ek saath fetch karo (Performance ke liye Promise.all)
-                const [liveRes, pastRes] = await Promise.all([
+                // Teeno endpoints ek saath fetch karo (Performance ke liye Promise.all)
+                const [liveRes, scheduledRes, pastRes] = await Promise.all([
                     fetch('http://localhost:5000/api/v1/streams?status=live', { cache: 'no-store' }),
+                    fetch('http://localhost:5000/api/v1/streams?status=scheduled', { cache: 'no-store' }),
                     fetch('http://localhost:5000/api/v1/streams?status=ended', { cache: 'no-store' })
                 ])
                 
@@ -182,11 +204,22 @@ function HomePage() {
                     const liveData = await liveRes.json()
                     setLiveStreams(liveData.data || [])
                 }
+
+                if (scheduledRes.ok) {
+                    const scheduledData = await scheduledRes.json()
+                    setScheduledStreams(scheduledData.data || [])
+                }
                 
                 if (pastRes.ok) {
                     const pastData = await pastRes.json()
-                    // Sirf latest 8 past streams dikhaenge home page pe taaki page lamba na ho jaye
-                    setPastStreams((pastData.data || []).slice(0, 8))
+                    // Sirf pichhle 24 ghante (1 day) ke broadcasts Home page pe dikhayenge
+                    // 1 din se purani streams /videos (Video Library) page par milengi
+                    const oneDayAgo = Date.now() - (24 * 60 * 60 * 1000)
+                    const recentEnded = (pastData.data || []).filter(s => {
+                        const streamTime = new Date(s.endedAt || s.createdAt).getTime()
+                        return streamTime >= oneDayAgo
+                    })
+                    setPastStreams(recentEnded.slice(0, 8))
                 }
             } catch (err) {
                 console.error("Failed to fetch streams:", err)
@@ -195,8 +228,17 @@ function HomePage() {
             }
         }
         fetchStreams()
+
+        // Tab Focus & Polling: Homepage streams list ko real-time sync mein rakho
+        const handleFocus = () => fetchStreams()
+        window.addEventListener('focus', handleFocus)
+        const intervalId = setInterval(fetchStreams, 10000)
+
+        return () => {
+            window.removeEventListener('focus', handleFocus)
+            clearInterval(intervalId)
+        }
     }, [])
-    // [] → sirf ek baar run karo (mount pe)
 
     return (
         <div className="home-page">
@@ -268,11 +310,30 @@ function HomePage() {
                 )}
             </section>
 
+            {/* ═══ UPCOMING / SCHEDULED STREAMS SECTION ═══ */}
+            {!loading && scheduledStreams.length > 0 && (
+                <section className="streams-section" style={{ marginTop: '2.5rem' }}>
+                    <div className="section-header">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                            <Calendar size={22} color="#3b82f6" />
+                            <h2 style={{ margin: 0 }}>Upcoming Broadcasts</h2>
+                        </div>
+                        <Link to="/browse" className="see-all-link">Browse All →</Link>
+                    </div>
+                    <div className="streams-grid">
+                        {scheduledStreams.map(stream => (
+                            <StreamCard key={stream._id} stream={stream} />
+                        ))}
+                    </div>
+                </section>
+            )}
+
             {/* ═══ RECENT / PAST STREAMS SECTION ═══ */}
             {!loading && pastStreams.length > 0 && (
-                <section className="streams-section" style={{ marginTop: '2rem' }}>
+                <section className="streams-section" style={{ marginTop: '2.5rem' }}>
                     <div className="section-header">
                         <h2>Recent Broadcasts</h2>
+                        <Link to="/videos" className="see-all-link">All Videos →</Link>
                     </div>
                     <div className="streams-grid">
                         {pastStreams.map(stream => (

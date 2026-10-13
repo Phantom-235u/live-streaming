@@ -59,9 +59,12 @@ export function AuthProvider({ children }) {
 
                 if (res.ok) {
                     setUser(data.data) // ✅ Valid token → user set karo
-                } else {
-                    // ❌ Token expired ya invalid → clean karo
+                } else if (res.status === 401) {
+                    // ❌ Sirf tab clean karo jab server explicitly bole ki token expired/invalid hai
                     localStorage.removeItem('token')
+                } else {
+                    // 500 ya server error pe token mat udao (taaki restart hone pe session bacha rahe)
+                    console.warn("Server error during auth check, preserving token")
                 }
             } catch {
                 // Network error (server is down/restarting) → token mat hatao
@@ -101,10 +104,15 @@ export function AuthProvider({ children }) {
         setUser(null)                    // state null karo → app logged out ho jaayega
     }
 
+    // ── Update User function — Profile update hone pe instant UI sync ──
+    function updateUser(updatedUserData) {
+        setUser(updatedUserData)
+    }
+
     // ── Context Provider — value pass karo children ko ───────────────
     // value mein jo bhi do → koi bhi component useAuth() se access kar sakta hai
     return (
-        <AuthContext.Provider value={{ user, login, logout, loading }}>
+        <AuthContext.Provider value={{ user, login, logout, loading, updateUser }}>
             {children}
             {/* children → wo sab components jo AuthProvider ke andar wrap hain
                 yani poori app — App.jsx dekho */}

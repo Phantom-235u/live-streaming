@@ -27,6 +27,9 @@ import DashboardPage from './pages/DashboardPage'
 import StreamPage from './pages/StreamPage'
 import GoLivePage from './pages/GoLivePage'
 import VodPage from './pages/VodPage'
+import VideosPage from './pages/VideosPage'
+import BrowsePage from './pages/BrowsePage'
+import FollowingPage from './pages/FollowingPage'
 
 function App() {
     return (
@@ -46,15 +49,14 @@ function App() {
                     <Route path='/login' element={<LoginPage />} />
                     <Route path='/register' element={<RegisterPage />} />
 
-                    {/* /browse — abhi ke liye HomePage hi dikhayenge (same streams grid)
-                        Future mein alag BrowsePage banana padega with filters */}
-                    <Route path='/browse' element={<HomePage />} />
+                    {/* /browse — dedicated BrowsePage with search & category filters */}
+                    <Route path='/browse' element={<BrowsePage />} />
+                    <Route path='/videos' element={<VideosPage />} />
 
-                    {/* /following — protected route, login hona chahiye
-                        Dashboard pe redirect karte hain (following feature pending) */}
+                    {/* /following — channels user follows */}
                     <Route path='/following' element={
                         <ProtectedRoute>
-                            <Navigate to='/dashboard' replace />
+                            <FollowingPage />
                         </ProtectedRoute>
                     } />
 

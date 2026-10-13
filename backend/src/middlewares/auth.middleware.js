@@ -13,9 +13,14 @@ const protect = async (req, res, next) => {
         const decoded = jwt.verify(token, process.env.JWT_SECRET)
         req.user = decoded
 
-        const isBlacklisted = await redisClient.get(token)
-        if (isBlacklisted) {
-            return next(new ApiError(401, "Token has been invalidated , Please login again."))
+        // Redis blacklist check isolated — agar Redis restart/reconnect ho raha ho toh token invalid mat samjho
+        try {
+            const isBlacklisted = await redisClient.get(token)
+            if (isBlacklisted) {
+                return next(new ApiError(401, "Token has been invalidated , Please login again."))
+            }
+        } catch (redisErr) {
+            console.warn('[AuthMiddleware] Redis check warning:', redisErr.message)
         }
 
         next()

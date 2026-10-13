@@ -36,7 +36,7 @@ async function register(req, res, next) {
 
 async function login(req, res, next) {
     try {
-        const { name, email, username, password } = req.body
+        const { email, password } = req.body  // sirf email + password chahiye login ke liye
         const findUser = await User.findOne({ email })
         if (!findUser) {
             return next(new ApiError(404, "user not found "))

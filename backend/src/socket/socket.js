@@ -48,7 +48,13 @@ function initSocket(io) {
             io.to(streamId).emit('chat-message', payload)
         })
 
-        // ── 3. Viewer disconnect ─────────────────────────────────────────
+        // ── 3. Real-time Stream Like broadcast ───────────────────────────
+        socket.on('like-stream', ({ streamId, likesCount }) => {
+            if (!streamId) return
+            io.to(streamId).emit('stream-liked', { likesCount })
+        })
+
+        // ── 4. Viewer disconnect ─────────────────────────────────────────
         socket.on('leave-stream', async ({ streamId }) => {
             if (!streamId) return
             await decrementViewer(io, socket, streamId)

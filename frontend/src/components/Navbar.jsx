@@ -40,6 +40,7 @@ function Navbar() {
             <div className="navbar-links">
                 <Link to="/" className="nav-link">Home</Link>
                 <Link to="/browse" className="nav-link">Browse</Link>
+                <Link to="/videos" className="nav-link">Videos</Link>
                 {/* /following → logged in hone pe dashboard, logged out pe login */}
                 <Link to="/following" className="nav-link">Following</Link>
             </div>

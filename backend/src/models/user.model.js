@@ -32,6 +32,12 @@ const userSchema = new mongoose.Schema({
         type: String,
         enum: ['male', 'female', 'others']
     },
+    bio: {
+        type: String,
+        default: '',
+        maxLength: 200,
+        trim: true
+    },
     streamKey: {
         type: String,
         unique: true,
@@ -41,7 +47,9 @@ const userSchema = new mongoose.Schema({
         type: Number,
         default: 0
     },
-    videos: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Video' }]
+    videos: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Video' }],
+    following: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    followers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }]
 }, { timestamps: true })
 
 

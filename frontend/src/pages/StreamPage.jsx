@@ -22,7 +22,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 // useParams → URL se :id nikalta hai
 // Example: URL = /stream/64abc123 → const { id } = useParams() → id = "64abc123"
 
-import { Eye, Users, Shield, Heart, Send, Smile, Play, Pause, VolumeX, Volume2, Maximize, ArrowLeft } from 'lucide-react'
+import { Eye, Users, Shield, Heart, ThumbsUp, ThumbsDown, Share2, Check, Send, Smile, Play, Pause, VolumeX, Volume2, Maximize, ArrowLeft, Calendar, Bell, BellRing } from 'lucide-react'
 import { io } from 'socket.io-client'
 // io → Socket.io client function — server se connect karne ke liye
 
@@ -68,6 +68,23 @@ function StreamPage() {
     const [showControls, setShowControls] = useState(false)
     const [showEndConfirm, setShowEndConfirm] = useState(false) // Popup state
     const [isEnding, setIsEnding] = useState(false) // API call state rokne ke liye
+
+    // Follower State
+    const [isFollowing, setIsFollowing] = useState(false)
+    const [followersCount, setFollowersCount] = useState(0)
+    const [followLoading, setFollowLoading] = useState(false)
+
+    // Reaction (Like & Dislike) State
+    const [isLiked, setIsLiked] = useState(false)
+    const [isDisliked, setIsDisliked] = useState(false)
+    const [likesCount, setLikesCount] = useState(0)
+    const [likeLoading, setLikeLoading] = useState(false)
+    const [dislikeLoading, setDislikeLoading] = useState(false)
+
+    // Scheduled Stream Countdown & Reminder States
+    const [timeLeft, setTimeLeft] = useState(null)
+    const [hasReminder, setHasReminder] = useState(false)
+    const [reminderToast, setReminderToast] = useState(null)
 
     // ── Refs — re-render nahi karte, but value yaad rakhte hain ──────
     const socketRef = useRef(null)
@@ -299,6 +316,11 @@ function StreamPage() {
             // [...prev, payload] → spread operator — naya message add karo end mein
         })
 
+        // Server se real-time like updates suno
+        socket.on('stream-liked', ({ likesCount: newLikesCount }) => {
+            setLikesCount(newLikesCount)
+        })
+
         // Cleanup function — React yeh run karta hai jab:
         //   1. Component unmount ho (page se chale jaao)
         //   2. id dependency change ho
@@ -384,6 +406,266 @@ function StreamPage() {
             setIsEnding(false)
         }
     }
+
+    // ── Follow / Unfollow logic ──────────────────────────────────────
+    useEffect(() => {
+        const streamerId = stream?.streamer?._id || stream?.streamer
+        if (!streamerId) return
+        async function fetchFollowStatus() {
+            try {
+                const token = localStorage.getItem('token')
+                const headers = token ? { Authorization: `Bearer ${token}` } : {}
+                const res = await fetch(`http://localhost:5000/api/v1/users/${streamerId}/follow-status`, { headers })
+                const data = await res.json()
+                if (res.ok) {
+                    setIsFollowing(data.data.isFollowing)
+                    setFollowersCount(data.data.followersCount)
+                }
+            } catch {}
+        }
+        fetchFollowStatus()
+    }, [stream?.streamer])
+
+    async function handleToggleFollow() {
+        if (!user) {
+            navigate('/login')
+            return
+        }
+        const streamerId = stream?.streamer?._id || stream?.streamer
+        if (!streamerId || followLoading) return
+
+        setFollowLoading(true)
+        try {
+            const token = localStorage.getItem('token')
+            const res = await fetch(`http://localhost:5000/api/v1/users/${streamerId}/follow`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` }
+            })
+            const data = await res.json()
+            if (res.ok) {
+                setIsFollowing(data.data.isFollowing)
+                setFollowersCount(data.data.followersCount)
+            }
+        } catch (err) {
+            console.error("Follow error:", err)
+        } finally {
+            setFollowLoading(false)
+        }
+    }
+
+    // ── Stream Like & Dislike Status Fetch ────────────────────────────
+    useEffect(() => {
+        if (!id) return
+        async function fetchLikeStatus() {
+            try {
+                const token = localStorage.getItem('token')
+                const headers = token ? { Authorization: `Bearer ${token}` } : {}
+                const res = await fetch(`http://localhost:5000/api/v1/streams/${id}/like-status`, { headers })
+                const data = await res.json()
+                if (res.ok && data.data) {
+                    setIsLiked(Boolean(data.data.isLiked))
+                    if (data.data.isDisliked !== undefined) {
+                        setIsDisliked(Boolean(data.data.isDisliked))
+                    } else {
+                        const savedDislike = localStorage.getItem(`stream_dislike_${id}_${user?._id || 'guest'}`)
+                        setIsDisliked(savedDislike === 'true')
+                    }
+                    setLikesCount(data.data.likesCount || 0)
+                }
+            } catch (err) {
+                console.error("Like status fetch error:", err)
+                const savedDislike = localStorage.getItem(`stream_dislike_${id}_${user?._id || 'guest'}`)
+                setIsDisliked(savedDislike === 'true')
+            }
+        }
+        fetchLikeStatus()
+    }, [id, user?._id])
+
+    // ── Toggle Like Handler ───────────────────────────────────────────
+    async function handleToggleLike() {
+        if (!user) {
+            navigate('/login')
+            return
+        }
+        if (likeLoading) return
+
+        setLikeLoading(true)
+        if (isDisliked) {
+            setIsDisliked(false)
+            localStorage.removeItem(`stream_dislike_${id}_${user?._id || 'guest'}`)
+        }
+
+        try {
+            const token = localStorage.getItem('token')
+            const res = await fetch(`http://localhost:5000/api/v1/streams/${id}/like`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` }
+            })
+            const data = await res.json()
+            if (res.ok && data.data) {
+                setIsLiked(Boolean(data.data.isLiked))
+                setLikesCount(data.data.likesCount)
+                if (data.data.isDisliked !== undefined) {
+                    setIsDisliked(Boolean(data.data.isDisliked))
+                }
+
+                // Real-time Socket broadcast room ke sab viewers ke liye
+                socketRef.current?.emit('like-stream', {
+                    streamId: id,
+                    likesCount: data.data.likesCount
+                })
+            }
+        } catch (err) {
+            console.error("Toggle like error:", err)
+        } finally {
+            setLikeLoading(false)
+        }
+    }
+
+    // ── Toggle Dislike Handler (YouTube Style) ─────────────────────────
+    async function handleToggleDislike() {
+        if (!user) {
+            navigate('/login')
+            return
+        }
+        if (dislikeLoading) return
+
+        setDislikeLoading(true)
+        const nextDisliked = !isDisliked
+        setIsDisliked(nextDisliked)
+
+        if (nextDisliked && isLiked) {
+            setIsLiked(false)
+            setLikesCount(prev => Math.max(0, prev - 1))
+        }
+
+        if (nextDisliked) {
+            localStorage.setItem(`stream_dislike_${id}_${user?._id || 'guest'}`, 'true')
+        } else {
+            localStorage.removeItem(`stream_dislike_${id}_${user?._id || 'guest'}`)
+        }
+
+        try {
+            const token = localStorage.getItem('token')
+            const res = await fetch(`http://localhost:5000/api/v1/streams/${id}/dislike`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` }
+            })
+            const data = await res.json()
+            if (res.ok && data.data) {
+                setIsDisliked(Boolean(data.data.isDisliked))
+                setIsLiked(Boolean(data.data.isLiked))
+                setLikesCount(data.data.likesCount)
+            }
+        } catch (err) {
+            console.log("Dislike saved locally:", err.message)
+        } finally {
+            setDislikeLoading(false)
+        }
+    }
+
+    // ── Share Stream Link Handler ──────────────────────────────────────
+    const [shareToast, setShareToast] = useState(false)
+
+    async function handleShare() {
+        try {
+            await navigator.clipboard.writeText(window.location.href)
+            setShareToast(true)
+            setTimeout(() => setShareToast(false), 2500)
+        } catch {
+            alert("Stream Link: " + window.location.href)
+        }
+    }
+
+    // ── Scheduled Stream Countdown Helper ──────────────────────────────
+    function getTimeRemaining(targetDate) {
+        if (!targetDate) return null
+        const total = Math.max(0, new Date(targetDate).getTime() - Date.now())
+        const seconds = Math.floor((total / 1000) % 60)
+        const minutes = Math.floor((total / 1000 / 60) % 60)
+        const hours = Math.floor((total / (1000 * 60 * 60)) % 24)
+        const days = Math.floor(total / (1000 * 60 * 60 * 24))
+        return { total, days, hours, minutes, seconds }
+    }
+
+    // ── Countdown Timer Effect for Scheduled Streams ───────────────────
+    useEffect(() => {
+        if (stream?.status !== 'scheduled' || !stream?.scheduledAt) return
+
+        setTimeLeft(getTimeRemaining(stream.scheduledAt))
+
+        const savedReminder = localStorage.getItem(`stream_reminder_${id}`)
+        setHasReminder(savedReminder === 'true')
+
+        const timer = setInterval(() => {
+            const remaining = getTimeRemaining(stream.scheduledAt)
+            setTimeLeft(remaining)
+        }, 1000)
+
+        return () => clearInterval(timer)
+    }, [stream?.status, stream?.scheduledAt, id])
+
+    // ── Toggle Reminder Notification ───────────────────────────────────
+    function handleToggleReminder() {
+        const next = !hasReminder
+        setHasReminder(next)
+        if (next) {
+            localStorage.setItem(`stream_reminder_${id}`, 'true')
+            setReminderToast('🔔 Reminder set! You will be notified when this stream starts.')
+        } else {
+            localStorage.removeItem(`stream_reminder_${id}`)
+            setReminderToast('Reminder removed.')
+        }
+        setTimeout(() => setReminderToast(null), 2500)
+    }
+
+    // ── Keyboard Shortcuts (Space, K, M, F) with Input Guard ──────────
+    useEffect(() => {
+        function handleKeyDown(e) {
+            // Guard: Chat input ya search field mein type karte waqt shortcuts trigger na hon
+            const activeTag = document.activeElement?.tagName
+            if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || document.activeElement?.isContentEditable) {
+                return
+            }
+
+            const video = videoRef.current
+            if (!video) return
+
+            switch (e.code) {
+                case 'Space':
+                case 'KeyK':
+                    e.preventDefault()
+                    if (video.paused) {
+                        video.play().then(() => setIsPlaying(true)).catch(() => {})
+                    } else {
+                        video.pause()
+                        setIsPlaying(false)
+                    }
+                    break
+
+                case 'KeyM':
+                    e.preventDefault()
+                    video.muted = !video.muted
+                    setIsMuted(video.muted)
+                    break
+
+                case 'KeyF':
+                    e.preventDefault()
+                    if (!document.fullscreenElement) {
+                        video.parentElement?.requestFullscreen().catch(() => {})
+                    } else {
+                        document.exitFullscreen().catch(() => {})
+                    }
+                    break
+
+                default:
+                    break
+            }
+        }
+
+        window.addEventListener('keydown', handleKeyDown)
+        return () => window.removeEventListener('keydown', handleKeyDown)
+    }, [])
 
     const isOwner = user && stream && (user._id === stream.streamer?._id || user._id === stream.streamer)
 
@@ -507,12 +789,101 @@ function StreamPage() {
                     ) : (
                         <div className="video-placeholder offline">
                             {stream.status === 'scheduled' ? (
-                                <>
-                                    <span className="video-status">⏳ SCHEDULED</span>
-                                    <h3>Stream is ready — connect OBS to go live!</h3>
-                                    <p>RTMP URL: <code>rtmp://localhost/live</code></p>
-                                    <p>Stream Key: <code>{stream.streamer?.streamKey || '—'}</code></p>
-                                </>
+                                <div className="stream-waiting-room">
+                                    <div className="waiting-room-badge">
+                                        <span className="waiting-badge-dot"></span>
+                                        <span>PREMIERE WAITING ROOM</span>
+                                    </div>
+
+                                    {timeLeft && timeLeft.total > 0 ? (
+                                        <div className="countdown-container">
+                                            <p className="countdown-subheading">BROADCAST BEGINS IN</p>
+                                            <div className="countdown-grid">
+                                                {timeLeft.days > 0 && (
+                                                    <>
+                                                        <div className="countdown-col">
+                                                            <div className="countdown-box">
+                                                                <span className="countdown-number">{String(timeLeft.days).padStart(2, '0')}</span>
+                                                            </div>
+                                                            <span className="countdown-label">DAYS</span>
+                                                        </div>
+                                                        {/* BUG FIX: DAYS ke baad separator add kiya — pehle missing tha */}
+                                                        <div className="countdown-separator">:</div>
+                                                    </>
+                                                )}
+                                                <div className="countdown-col">
+                                                    <div className="countdown-box">
+                                                        <span className="countdown-number">{String(timeLeft.hours).padStart(2, '0')}</span>
+                                                    </div>
+                                                    <span className="countdown-label">HOURS</span>
+                                                </div>
+                                                <div className="countdown-separator">:</div>
+                                                <div className="countdown-col">
+                                                    <div className="countdown-box">
+                                                        <span className="countdown-number">{String(timeLeft.minutes).padStart(2, '0')}</span>
+                                                    </div>
+                                                    <span className="countdown-label">MINUTES</span>
+                                                </div>
+                                                <div className="countdown-separator">:</div>
+                                                <div className="countdown-col">
+                                                    <div className="countdown-box">
+                                                        <span className="countdown-number">{String(timeLeft.seconds).padStart(2, '0')}</span>
+                                                    </div>
+                                                    <span className="countdown-label">SECONDS</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="countdown-ready-state">
+                                            <div className="pulse-ready-pill">
+                                                <span className="pulse-ready-dot"></span>
+                                                <span>STARTING SHORTLY</span>
+                                            </div>
+                                            <h3>The scheduled time has arrived!</h3>
+                                            <p>Waiting for the host to start broadcasting with OBS...</p>
+                                        </div>
+                                    )}
+
+                                    {stream.scheduledAt && (
+                                        <div className="waiting-scheduled-row">
+                                            <Calendar size={15} color="#94a3b8" />
+                                            <span>
+                                                Scheduled for {new Date(stream.scheduledAt).toLocaleString(undefined, { 
+                                                    month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' 
+                                                })}
+                                            </span>
+                                        </div>
+                                    )}
+
+                                    {!isOwner && (
+                                        <button 
+                                            type="button"
+                                            className={`btn-waiting-reminder ${hasReminder ? 'active' : ''}`}
+                                            onClick={handleToggleReminder}
+                                        >
+                                            {hasReminder ? <BellRing size={16} color="#22c55e" /> : <Bell size={16} />}
+                                            <span>{hasReminder ? 'Reminder Set' : 'Notify Me'}</span>
+                                        </button>
+                                    )}
+
+                                    {isOwner && (
+                                        <div className="waiting-obs-credentials">
+                                            <div className="obs-header">
+                                                <span>📡 Streamer Controls — Connect OBS Studio to Go Live</span>
+                                            </div>
+                                            <div className="obs-credentials-row">
+                                                <div>
+                                                    <span className="obs-label">RTMP URL:</span>
+                                                    <code>rtmp://localhost/live</code>
+                                                </div>
+                                                <div>
+                                                    <span className="obs-label">Stream Key:</span>
+                                                    <code>{stream.streamer?.streamKey || '—'}</code>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
                             ) : (
                                 <>
                                     <span className="video-status">OFFLINE</span>
@@ -534,7 +905,7 @@ function StreamPage() {
                         <h1 className="stream-page-title">{stream.title || 'Untitled Stream'}</h1>
                         <div className="streamer-name-row">
                             <span className="streamer-name">{streamerName}</span>
-                            <span className="stream-category-tag">Just Chatting</span>
+                            <span className="stream-category-tag">{stream.category || 'Just Chatting'}</span>
                         </div>
                     </div>
 
@@ -545,14 +916,50 @@ function StreamPage() {
                             <span>{viewerCount.toLocaleString()}</span>
                             {/* toLocaleString → 1000 ko "1,000" format mein dikhata hai */}
                         </div>
+
+                        {/* YouTube Segmented Like & Dislike pill */}
+                        <div className="stream-reaction-group">
+                            <button 
+                                className={`btn-like ${isLiked ? 'liked' : ''}`}
+                                onClick={handleToggleLike}
+                                disabled={likeLoading}
+                                title={isLiked ? "Unlike broadcast" : "Like broadcast"}
+                            >
+                                <ThumbsUp size={16} fill={isLiked ? "#3b82f6" : "none"} color={isLiked ? "#60a5fa" : "currentColor"} />
+                                <span>{likesCount.toLocaleString()}</span>
+                            </button>
+                            <div className="reaction-divider"></div>
+                            <button 
+                                className={`btn-dislike ${isDisliked ? 'disliked' : ''}`}
+                                onClick={handleToggleDislike}
+                                disabled={dislikeLoading}
+                                title={isDisliked ? "Remove dislike" : "Dislike broadcast"}
+                            >
+                                <ThumbsDown size={16} fill={isDisliked ? "#ef4444" : "none"} color={isDisliked ? "#f87171" : "currentColor"} />
+                            </button>
+                        </div>
+
+                        {/* Share button */}
+                        <button 
+                            className="btn-share"
+                            onClick={handleShare}
+                            title="Share stream link"
+                        >
+                            <Share2 size={16} />
+                        </button>
                         
                         {isOwner && stream.status !== 'ended' ? (
                             <button className="btn-end-stream" onClick={() => setShowEndConfirm(true)} style={{ marginLeft: '10px' }}>
                                 ⏹ End Stream
                             </button>
-                        ) : (
-                            <button className="btn-follow">
-                                <Heart size={16} /> Follow
+                        ) : !isOwner && (
+                            <button 
+                                className={`btn-follow ${isFollowing ? 'following' : ''}`}
+                                onClick={handleToggleFollow}
+                                disabled={followLoading}
+                            >
+                                <Heart size={16} fill={isFollowing ? '#ec4899' : 'none'} color={isFollowing ? '#ec4899' : 'currentColor'} />
+                                {isFollowing ? 'Following' : 'Follow'}
                             </button>
                         )}
                         
@@ -565,7 +972,7 @@ function StreamPage() {
                 {/* About Section */}
                 <div className="stream-about">
                     <h3>About {streamerUsername}</h3>
-                    <p>Welcome to my channel! Enjoy the stream.</p>
+                    <p>{stream.description || 'Welcome to my channel! Enjoy the stream.'}</p>
                 </div>
 
             </div>
@@ -704,6 +1111,22 @@ function StreamPage() {
                             </button>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {/* ═══ SHARE TOAST NOTIFICATION ═══ */}
+            {shareToast && (
+                <div className="toast-notification top-right">
+                    <Check size={16} color="#22c55e" />
+                    <span>Stream link copied to clipboard!</span>
+                </div>
+            )}
+
+            {/* ═══ REMINDER TOAST NOTIFICATION ═══ */}
+            {reminderToast && (
+                <div className="toast-notification top-right">
+                    <BellRing size={16} color="#22c55e" />
+                    <span>{reminderToast}</span>
                 </div>
             )}
 

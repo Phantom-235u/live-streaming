@@ -50,3 +50,12 @@ connectDB()
         console.error('DB connection failed:', error.message);
         process.exit(1);
     })
+
+// Process exception handlers taaki socket ECONNRESET crash na kare
+process.on('uncaughtException', (err) => {
+    console.error('⚠️ [Server] Uncaught Exception:', err.message)
+})
+
+process.on('unhandledRejection', (reason) => {
+    console.error('⚠️ [Server] Unhandled Rejection:', reason)
+})
