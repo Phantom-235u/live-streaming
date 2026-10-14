@@ -22,7 +22,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 // useParams → URL se :id nikalta hai
 // Example: URL = /stream/64abc123 → const { id } = useParams() → id = "64abc123"
 
-import { Eye, Users, Shield, Heart, ThumbsUp, ThumbsDown, Share2, Check, Send, Smile, Play, Pause, VolumeX, Volume2, Maximize, ArrowLeft, Calendar, Bell, BellRing } from 'lucide-react'
+import { Eye, Users, Shield, Heart, ThumbsUp, ThumbsDown, Share2, Check, Send, Smile, Play, Pause, VolumeX, Volume2, Maximize, ArrowLeft, Calendar, Bell, BellRing, Tv, PanelRightClose, PanelRightOpen, Pin, PinOff, X, Settings, PictureInPicture2 } from 'lucide-react'
 import { io } from 'socket.io-client'
 // io → Socket.io client function — server se connect karne ke liye
 
@@ -30,7 +30,7 @@ import EmojiPicker from 'emoji-picker-react'
 // Emoji picker component — click pe floating panel dikhata hai
 
 import { useAuth } from '../context/AuthContext'
-// Logged in user ka data chahiye (username for chat, disable input if not logged in)
+import { usePlayer } from '../context/PlayerContext'
 
 // ─────────────────────────────────────────────────────────────────
 // Helper: Username se consistent color generate karo
@@ -50,6 +50,7 @@ function StreamPage() {
     const { id } = useParams()          // URL se stream ID nikalo
     const navigate = useNavigate()      // Navigate karne ke liye
     const { user } = useAuth()          // Logged in user (ya null)
+    const { openMiniplayer, closeMiniplayer } = usePlayer()
 
     // ── State variables ───────────────────────────────────────────────
     const [stream, setStream] = useState(null)       // Stream ka data (title, status, etc.)
@@ -65,9 +66,94 @@ function StreamPage() {
     // Custom Video Player State
     const [isPlaying, setIsPlaying] = useState(true)
     const [isMuted, setIsMuted] = useState(true)
-    const [showControls, setShowControls] = useState(false)
+    const [showControls, setShowControls] = useState(true)
+    const controlsTimerRef = useRef(null)
     const [showEndConfirm, setShowEndConfirm] = useState(false) // Popup state
     const [isEnding, setIsEnding] = useState(false) // API call state rokne ke liye
+
+    // Refs for safe background unmount transfer to floating miniplayer
+    const isPlayingRef = useRef(isPlaying)
+    const streamRef = useRef(stream)
+    const streamerUsernameRef = useRef('')
+
+    useEffect(() => {
+        isPlayingRef.current = isPlaying
+    }, [isPlaying])
+
+    useEffect(() => {
+        streamRef.current = stream
+        if (stream?.streamer?.username) {
+            streamerUsernameRef.current = stream.streamer.username
+        }
+    }, [stream])
+
+    // Mount pe miniplayer close karo (kyunki main player open hai)
+    // Aur unmount pe agar stream live thi aur playing thi, toh background miniplayer dock karo!
+    useEffect(() => {
+        closeMiniplayer()
+        return () => {
+            // Cleanly close any native PiP window so it never stays frozen on screen
+            if (document.pictureInPictureElement) {
+                document.exitPictureInPicture().catch(() => {})
+            }
+            if (isPlayingRef.current && streamRef.current?.status === 'live') {
+                openMiniplayer({
+                    id,
+                    title: streamRef.current?.title || 'Live Stream',
+                    streamer: streamerUsernameRef.current || streamRef.current?.streamer?.username || 'Streamer',
+                    type: 'live'
+                })
+            }
+        }
+    }, [id])
+
+    // MediaSession API setup for Native PiP & OS Media Controls
+    useEffect(() => {
+        if (!('mediaSession' in navigator) || !stream || stream.status !== 'live') return
+
+        const channel = stream.streamer?.username || streamerUsernameRef.current || 'Live Stream'
+        navigator.mediaSession.metadata = new MediaMetadata({
+            title: stream.title || 'Live Broadcast',
+            artist: channel,
+            artwork: [
+                {
+                    src: `http://localhost:5000/hls/live/${id}/thumbnail.jpg`,
+                    sizes: '512x512',
+                    type: 'image/jpeg'
+                }
+            ]
+        })
+
+        navigator.mediaSession.setActionHandler('play', () => {
+            if (videoRef.current) {
+                videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {})
+            }
+        })
+
+        navigator.mediaSession.setActionHandler('pause', () => {
+            if (videoRef.current) {
+                videoRef.current.pause()
+                setIsPlaying(false)
+            }
+        })
+
+        return () => {
+            try {
+                navigator.mediaSession.setActionHandler('play', null)
+                navigator.mediaSession.setActionHandler('pause', null)
+            } catch (e) {}
+        }
+    }, [stream, id])
+
+    function handlePlayerMouseMove() {
+        setShowControls(true)
+        if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current)
+        controlsTimerRef.current = setTimeout(() => {
+            if (!showSettings) {
+                setShowControls(false)
+            }
+        }, 3500)
+    }
 
     // Follower State
     const [isFollowing, setIsFollowing] = useState(false)
@@ -85,6 +171,72 @@ function StreamPage() {
     const [timeLeft, setTimeLeft] = useState(null)
     const [hasReminder, setHasReminder] = useState(false)
     const [reminderToast, setReminderToast] = useState(null)
+
+    // ── Theater Mode & Collapsible Chat States ────────────────────────
+    const [isTheaterMode, setIsTheaterMode] = useState(() => localStorage.getItem('stream_theater_mode') === 'true')
+    const [isChatCollapsed, setIsChatCollapsed] = useState(false)
+
+    const toggleTheaterMode = () => {
+        setIsTheaterMode(prev => {
+            const next = !prev
+            localStorage.setItem('stream_theater_mode', String(next))
+            return next
+        })
+    }
+
+    // ── Pinned Chat Announcement States ───────────────────────────────
+    const [pinnedMessage, setPinnedMessage] = useState(null)
+    const [showPinInput, setShowPinInput] = useState(false)
+    const [pinText, setPinText] = useState('')
+
+    function handlePinMessage(text) {
+        if (!text?.trim() || !socketRef.current) return
+        socketRef.current.emit('pin-message', {
+            streamId: id,
+            message: text.trim(),
+            username: user?.username || streamerUsername
+        })
+        setShowPinInput(false)
+        setPinText('')
+    }
+
+    function handleUnpinMessage() {
+        if (!socketRef.current) return
+        socketRef.current.emit('unpin-message', { streamId: id })
+    }
+
+    // ── Video Quality & Settings States ───────────────────────────────
+    const [qualityLevels, setQualityLevels] = useState([])
+    const [selectedQuality, setSelectedQuality] = useState('auto')
+    const [currentLevelIndex, setCurrentLevelIndex] = useState(-1)
+    const [showSettings, setShowSettings] = useState(false)
+    const settingsMenuRef = useRef(null)
+
+    function handleSelectQuality(levelIndex) {
+        if (!hlsRef.current) return
+        if (levelIndex === -1) {
+            hlsRef.current.currentLevel = -1
+            setSelectedQuality('auto')
+        } else {
+            hlsRef.current.currentLevel = levelIndex
+            setSelectedQuality(String(levelIndex))
+        }
+        setShowSettings(false)
+    }
+
+    // ── Miniplayer Handler (YouTube/Twitch Docking) ───────────────────
+    function handleToggleMiniplayer() {
+        if (document.pictureInPictureElement) {
+            document.exitPictureInPicture().catch(() => {})
+        }
+        openMiniplayer({
+            id,
+            title: streamRef.current?.title || stream?.title || 'Live Stream',
+            streamer: streamerUsernameRef.current || streamerUsername || 'Streamer',
+            type: 'live'
+        })
+        navigate('/')
+    }
 
     // ── Refs — re-render nahi karte, but value yaad rakhte hain ──────
     const socketRef = useRef(null)
@@ -147,8 +299,11 @@ function StreamPage() {
             hlsInstance.attachMedia(videoRef.current)
 
             // MANIFEST_PARSED — m3u8 load ho gayi, ab play karo
-            hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+            hlsInstance.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
                 console.log('[HLS.js] Manifest parsed — attempting autoplay')
+                if (data?.levels && data.levels.length > 0) {
+                    setQualityLevels(data.levels)
+                }
                 if (videoRef.current) {
                     // React 'muted' attribute is sometimes ignored by the DOM, forcing it here ensures autoplay works
                     videoRef.current.muted = true
@@ -156,6 +311,11 @@ function StreamPage() {
                         console.log('[HLS.js] Autoplay blocked by browser:', err.message)
                     })
                 }
+            })
+
+            // LEVEL_SWITCHED — active quality level change listener
+            hlsInstance.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
+                setCurrentLevelIndex(data.level)
             })
 
             // LEVEL_LOADED — playlist reload hone pe check karo: live hai ya VOD?
@@ -223,6 +383,7 @@ function StreamPage() {
 
                 if (res.ok) {
                     setStream(data.data)
+                    setViewerCount(Math.max(0, parseInt(data.data?.viewers) || 0))
                 } else {
                     setError('Stream not found or has ended.')
                 }
@@ -304,7 +465,7 @@ function StreamPage() {
 
         // Server se viewer count sunna shuru karo
         socket.on('viewer-count', ({ count }) => {
-            setViewerCount(count)
+            setViewerCount(Math.max(0, parseInt(count) || 0))
             // on → event sunna (receive karna)
         })
 
@@ -319,6 +480,11 @@ function StreamPage() {
         // Server se real-time like updates suno
         socket.on('stream-liked', ({ likesCount: newLikesCount }) => {
             setLikesCount(newLikesCount)
+        })
+
+        // Server se pinned announcement suno
+        socket.on('pinned-message', (data) => {
+            setPinnedMessage(data)
         })
 
         // Cleanup function — React yeh run karta hai jab:
@@ -378,6 +544,33 @@ function StreamPage() {
 
         // Cleanup → event listener remove karo (memory leak rokne ke liye)
         return () => document.removeEventListener('mousedown', handleClickOutside)
+    }, [])
+
+    // ── Click outside Settings menu to close ──────────────────────────
+    useEffect(() => {
+        function handleClickOutsideSettings(e) {
+            if (settingsMenuRef.current && !settingsMenuRef.current.contains(e.target)) {
+                setShowSettings(false)
+            }
+        }
+        if (showSettings) {
+            document.addEventListener('mousedown', handleClickOutsideSettings)
+        }
+        return () => document.removeEventListener('mousedown', handleClickOutsideSettings)
+    }, [showSettings])
+
+    // ── PiP video event sync ──────────────────────────────────────────
+    useEffect(() => {
+        const video = videoRef.current
+        if (!video) return
+        const onEnterPip = () => setIsPip(true)
+        const onLeavePip = () => setIsPip(false)
+        video.addEventListener('enterpictureinpicture', onEnterPip)
+        video.addEventListener('leavepictureinpicture', onLeavePip)
+        return () => {
+            video.removeEventListener('enterpictureinpicture', onEnterPip)
+            video.removeEventListener('leavepictureinpicture', onLeavePip)
+        }
     }, [])
 
     // ── 7. Handle Stream End by Owner ─────────────────────────────────
@@ -658,6 +851,16 @@ function StreamPage() {
                     }
                     break
 
+                case 'KeyT':
+                    e.preventDefault()
+                    toggleTheaterMode()
+                    break
+
+                case 'KeyP':
+                    e.preventDefault()
+                    handleToggleMiniplayer()
+                    break
+
                 default:
                     break
             }
@@ -697,7 +900,19 @@ function StreamPage() {
 
     // ── Render ────────────────────────────────────────────────────────
     return (
-        <div className="stream-layout">
+        <div className={`stream-layout ${isTheaterMode ? 'theater-mode' : ''} ${isChatCollapsed ? 'chat-collapsed' : ''}`}>
+            {/* Floating Expand Chat Button (visible only when chat is collapsed) */}
+            {isChatCollapsed && (
+                <button 
+                    className="btn-expand-chat"
+                    onClick={() => setIsChatCollapsed(false)}
+                    title="Expand chat"
+                >
+                    <PanelRightOpen size={16} />
+                    <span>Chat</span>
+                </button>
+            )}
+
             {/* Layout: 2 columns — Left (video + info) | Right (chat) */}
 
             {/* ═══ LEFT SIDE ═══ */}
@@ -719,7 +934,8 @@ function StreamPage() {
                 <div 
                     className="video-container"
                     onMouseEnter={() => setShowControls(true)}
-                    onMouseLeave={() => setShowControls(false)}
+                    onMouseMove={handlePlayerMouseMove}
+                    onMouseLeave={() => !showSettings && setShowControls(false)}
                 >
                     {stream.status === 'live' ? (
                         <div className="custom-player-wrapper">
@@ -727,6 +943,10 @@ function StreamPage() {
                             <video
                                 ref={videoRef}
                                 autoPlay
+                                playsInline
+                                controls={false}
+                                controlsList="nodownload nofullscreen noremoteplayback"
+                                onContextMenu={(e) => e.preventDefault()}
                                 muted={isMuted}
                                 onClick={() => {
                                     if (videoRef.current.paused) {
@@ -737,7 +957,7 @@ function StreamPage() {
                                         setIsPlaying(false)
                                     }
                                 }}
-                                style={{ width: '100%', height: '100%', background: '#000', cursor: 'pointer' }}
+                                style={{ width: '100%', height: '100%', background: '#000', cursor: 'pointer', objectFit: 'contain' }}
                             />
                             
                             {/* Custom Controls Overlay */}
@@ -772,6 +992,89 @@ function StreamPage() {
                                     </div>
                                     
                                     <div className="player-controls-right">
+                                        {/* Settings & Quality Selector */}
+                                        <div className="player-settings-wrapper" ref={settingsMenuRef}>
+                                            <button 
+                                                className={`player-btn ${showSettings ? 'active' : ''}`}
+                                                onClick={() => setShowSettings(prev => !prev)}
+                                                title="Settings (Quality)"
+                                            >
+                                                <Settings size={20} color={showSettings ? "#c084fc" : "currentColor"} />
+                                            </button>
+
+                                            {/* Quality Settings Popup */}
+                                            {showSettings && (
+                                                <div className="player-settings-popup">
+                                                    <div className="settings-popup-header">
+                                                        <span>Quality</span>
+                                                    </div>
+                                                    <div className="settings-quality-list">
+                                                        <button 
+                                                            className={`settings-opt-item ${selectedQuality === 'auto' ? 'active' : ''}`}
+                                                            onClick={() => handleSelectQuality(-1)}
+                                                        >
+                                                            <div className="opt-label-group">
+                                                                <span>Auto</span>
+                                                                {qualityLevels.length > 0 && currentLevelIndex >= 0 && (
+                                                                    <span className="opt-subtext">
+                                                                        ({qualityLevels[currentLevelIndex]?.height}p)
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            {selectedQuality === 'auto' && <Check size={14} color="#c084fc" />}
+                                                        </button>
+
+                                                        {qualityLevels.length > 0 ? (
+                                                            [...qualityLevels]
+                                                                .map((lvl, originalIndex) => ({ ...lvl, originalIndex }))
+                                                                .sort((a, b) => (b.height || 0) - (a.height || 0))
+                                                                .filter((lvl, i, arr) => i === arr.findIndex(l => l.height === lvl.height))
+                                                                .map((lvl) => (
+                                                                    <button 
+                                                                        key={lvl.originalIndex}
+                                                                        className={`settings-opt-item ${selectedQuality === String(lvl.originalIndex) ? 'active' : ''}`}
+                                                                        onClick={() => handleSelectQuality(lvl.originalIndex)}
+                                                                    >
+                                                                        <span>{lvl.height}p {lvl.height >= 720 ? 'HD' : ''}</span>
+                                                                        {selectedQuality === String(lvl.originalIndex) && <Check size={14} color="#c084fc" />}
+                                                                    </button>
+                                                                ))
+                                                        ) : (
+                                                            <button 
+                                                                className={`settings-opt-item ${selectedQuality === 'source' ? 'active' : ''}`}
+                                                                onClick={() => {
+                                                                    setSelectedQuality('source')
+                                                                    setShowSettings(false)
+                                                                }}
+                                                            >
+                                                                <span>1080p HD (Source)</span>
+                                                                {selectedQuality === 'source' && <Check size={14} color="#c084fc" />}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Miniplayer (Picture-in-Picture) Button */}
+                                        <button 
+                                            className="player-btn"
+                                            onClick={handleToggleMiniplayer}
+                                            title="Miniplayer (p)"
+                                        >
+                                            <PictureInPicture2 size={20} />
+                                        </button>
+
+                                        {/* Theater Mode Button */}
+                                        <button 
+                                            className={`player-btn ${isTheaterMode ? 'active' : ''}`}
+                                            onClick={toggleTheaterMode}
+                                            title={isTheaterMode ? "Default view (t)" : "Theater mode (t)"}
+                                        >
+                                            <Tv size={20} color={isTheaterMode ? "#c084fc" : "currentColor"} />
+                                        </button>
+
+                                        {/* Fullscreen Button */}
                                         <button 
                                             className="player-btn"
                                             onClick={() => {
@@ -779,6 +1082,7 @@ function StreamPage() {
                                                     videoRef.current.requestFullscreen();
                                                 }
                                             }}
+                                            title="Fullscreen (f)"
                                         >
                                             <Maximize size={20} />
                                         </button>
@@ -896,15 +1200,19 @@ function StreamPage() {
 
                 {/* Stream Info Banner — title, streamer name, viewer count */}
                 <div className="stream-info-banner">
-                    {/* Streamer Avatar — initials + color from username hash */}
-                    <div className="streamer-avatar-large" style={{ background: avatarColor }}>
-                        {streamerUsername.charAt(0).toUpperCase()}
-                    </div>
+                    {/* Streamer Avatar — clickable to their Public Channel */}
+                    <Link to={`/channel/${streamerUsername}`} style={{ textDecoration: 'none' }} title={`Visit ${streamerName}'s channel`}>
+                        <div className="streamer-avatar-large" style={{ background: avatarColor, cursor: 'pointer' }}>
+                            {streamerUsername.charAt(0).toUpperCase()}
+                        </div>
+                    </Link>
 
                     <div className="stream-details">
                         <h1 className="stream-page-title">{stream.title || 'Untitled Stream'}</h1>
                         <div className="streamer-name-row">
-                            <span className="streamer-name">{streamerName}</span>
+                            <Link to={`/channel/${streamerUsername}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+                                <span className="streamer-name" style={{ cursor: 'pointer' }}>{streamerName}</span>
+                            </Link>
                             <span className="stream-category-tag">{stream.category || 'Just Chatting'}</span>
                         </div>
                     </div>
@@ -913,7 +1221,7 @@ function StreamPage() {
                         {/* Real-time viewer count — Socket.io se update hota hai */}
                         <div className="viewers-pill">
                             <Eye size={16} />
-                            <span>{viewerCount.toLocaleString()}</span>
+                            <span>{Math.max(0, viewerCount || 0).toLocaleString()}</span>
                             {/* toLocaleString → 1000 ko "1,000" format mein dikhata hai */}
                         </div>
 
@@ -978,13 +1286,101 @@ function StreamPage() {
             </div>
 
             {/* ═══ RIGHT SIDE — LIVE CHAT ═══ */}
-            <div className="stream-chat-sidebar">
+            <div className={`stream-chat-sidebar ${isChatCollapsed ? 'collapsed' : ''}`}>
 
                 {/* Chat Header */}
                 <div className="chat-header">
-                    <h3>Stream Chat</h3>
-                    <Users size={18} color="#888" />
+                    <div className="chat-header-title-wrap">
+                        <button 
+                            className="btn-chat-toggle"
+                            onClick={() => setIsChatCollapsed(true)}
+                            title="Collapse chat"
+                        >
+                            <PanelRightClose size={16} />
+                        </button>
+                        <h3>Stream Chat</h3>
+                    </div>
+
+                    <div className="chat-header-right">
+                        {isOwner && (
+                            <button
+                                className={`btn-chat-pin-toggle ${showPinInput ? 'active' : ''}`}
+                                onClick={() => setShowPinInput(prev => !prev)}
+                                title={pinnedMessage ? "Change pinned announcement" : "Pin an announcement"}
+                            >
+                                <Pin size={16} />
+                            </button>
+                        )}
+                        <Users size={18} color="#888" />
+                    </div>
                 </div>
+
+                {/* Streamer Pin Input Box */}
+                {showPinInput && isOwner && (
+                    <div className="pinned-input-box">
+                        <input
+                            type="text"
+                            placeholder="Write an announcement to pin..."
+                            value={pinText}
+                            onChange={(e) => setPinText(e.target.value)}
+                            maxLength={150}
+                            autoFocus
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault()
+                                    handlePinMessage(pinText)
+                                }
+                            }}
+                        />
+                        <div className="pinned-input-actions">
+                            <button 
+                                className="btn-pin-submit" 
+                                onClick={() => handlePinMessage(pinText)}
+                                disabled={!pinText.trim()}
+                            >
+                                Pin
+                            </button>
+                            <button 
+                                className="btn-pin-cancel" 
+                                onClick={() => {
+                                    setShowPinInput(false)
+                                    setPinText('')
+                                }}
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
+                )}
+
+                {/* Pinned Announcement Banner */}
+                {pinnedMessage && (
+                    <div className="pinned-chat-banner">
+                        <div className="pinned-icon-badge">
+                            <Pin size={14} />
+                        </div>
+                        <div className="pinned-content">
+                            <div className="pinned-meta">
+                                <span className="pinned-by">Pinned by {pinnedMessage.pinnedBy}</span>
+                                {pinnedMessage.pinnedAt && (
+                                    <span className="pinned-time">
+                                        • {new Date(pinnedMessage.pinnedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    </span>
+                                )}
+                            </div>
+                            <p className="pinned-text">{pinnedMessage.message}</p>
+                        </div>
+                        {isOwner && (
+                            <button 
+                                className="btn-unpin-banner"
+                                onClick={handleUnpinMessage}
+                                title="Unpin announcement"
+                            >
+                                <X size={15} />
+                            </button>
+                        )}
+                    </div>
+                )}
 
                 {/* Messages Area — overflow-y: auto se scroll hota hai */}
                 <div className="chat-messages">
@@ -1025,6 +1421,15 @@ function StreamPage() {
                                                     {msg.username}
                                                 </span>
                                                 <span className="chat-timestamp">{timeString}</span>
+                                                {isOwner && (
+                                                    <button
+                                                        className="btn-msg-pin"
+                                                        onClick={() => handlePinMessage(msg.message)}
+                                                        title="Pin this message"
+                                                    >
+                                                        <Pin size={12} />
+                                                    </button>
+                                                )}
                                             </div>
                                         )}
                                         <span className="chat-text">{msg.message}</span>

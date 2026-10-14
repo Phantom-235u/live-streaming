@@ -102,7 +102,7 @@ function StreamCard({ stream }) {
                 ) : (
                     <span className="viewer-count">
                         <Eye size={12} style={{ marginRight: '4px' }} />
-                        {(stream.viewers || 0).toLocaleString()}
+                        {(Math.max(0, stream.viewers || 0)).toLocaleString()}
                     </span>
                 )}
             </div>

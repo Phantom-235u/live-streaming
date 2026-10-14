@@ -2,7 +2,7 @@ const express = require('express')
 const router = express.Router()
 const protect = require('../middlewares/auth.middleware')
 const jwt = require('jsonwebtoken')
-const { toggleFollow, getFollowStatus, getFollowingFeed, updateProfile } = require('../controllers/user.controller')
+const { toggleFollow, getFollowStatus, getFollowingFeed, updateProfile, getChannelProfile } = require('../controllers/user.controller')
 
 // Optional Auth: Logged in user ke liye isFollowing boolean nikal sake,
 // aur logged out user ke liye bhi crash na ho (sirf followers count dikhega)
@@ -18,6 +18,9 @@ const optionalAuth = (req, res, next) => {
     }
     next()
 }
+
+// ── Public Channel Profile Route ──────────────────────────────────
+router.get('/channel/:username', optionalAuth, getChannelProfile)
 
 // ── Profile Update Route ──────────────────────────────────────────
 router.put('/profile', protect, updateProfile)

@@ -62,7 +62,7 @@ async function getAllStreams(req, res, next) {
             if (s.status === 'live') {
                 const liveCount = await redisClient.get(`stream:${s._id}:viewers`)
                 if (liveCount !== null) {
-                    s.viewers = parseInt(liveCount)
+                    s.viewers = Math.max(0, parseInt(liveCount) || 0)
                 }
             }
         }
@@ -91,7 +91,7 @@ async function getStreamById(req, res, next) {
             // hgetall hash pe kaam karta hai — wrong type → null return hota tha
             const liveViewers = await redisClient.get(`stream:${streamId}:viewers`)
             if (liveViewers !== null) {
-                streamObj.viewers = parseInt(liveViewers)
+                streamObj.viewers = Math.max(0, parseInt(liveViewers) || 0)
             }
         }
 
@@ -146,6 +146,7 @@ async function endStream(req, res, next) {
                 await redisClient.del(`stream:${streamId}`)
                 // IMPROVEMENT: unique_viewers SET bhi delete karo — warna Redis mein accumulate hota hai
                 await redisClient.del(`stream:${streamId}:unique_viewers`)
+                await redisClient.del(`stream:${streamId}:pinned_message`)
             } catch (rErr) {}
 
             return res.status(200).json(new ApiResponse(200, null, "Stream and files deleted permanently"))
@@ -168,6 +169,11 @@ async function endStream(req, res, next) {
                 // NMS error se API fail nahi hogi — log karke aage badho
                 console.warn('[endStream] forceDisconnectOBS error (non-fatal):', nmsErr.message)
             }
+
+            // Cleanup pinned announcement in Redis
+            try {
+                await redisClient.del(`stream:${streamId}:pinned_message`)
+            } catch (rErr) {}
 
             return res.status(200).json(new ApiResponse(200, updatedStream, "Stream ended"))
         }

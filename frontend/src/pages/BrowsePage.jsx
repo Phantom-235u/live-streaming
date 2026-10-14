@@ -126,7 +126,7 @@ function BrowsePage() {
                 if (b.status === 'scheduled' && a.status === 'ended') return 1
 
                 if (sortBy === 'viewers') {
-                    return (b.viewers || 0) - (a.viewers || 0)
+                    return Math.max(0, b.viewers || 0) - Math.max(0, a.viewers || 0)
                 }
                 if (sortBy === 'newest') {
                     return new Date(b.createdAt) - new Date(a.createdAt)
@@ -321,7 +321,7 @@ function BrowsePage() {
                                             ) : (
                                                 <span className="viewer-count">
                                                     <Eye size={12} style={{ marginRight: '4px' }} />
-                                                    {(stream.viewers || 0).toLocaleString()}
+                                                    {(Math.max(0, stream.viewers || 0)).toLocaleString()}
                                                 </span>
                                             )}
                                         </div>

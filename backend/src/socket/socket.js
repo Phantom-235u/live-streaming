@@ -14,8 +14,11 @@ function initSocket(io) {
             console.log(`👁️  ${socket.id} joined stream: ${streamId}`)
 
             // Redis mein concurrent viewer count badhao (Current Live)
-            await redisClient.incr(`stream:${streamId}:viewers`)
-            const count = await redisClient.get(`stream:${streamId}:viewers`)
+            let count = await redisClient.incr(`stream:${streamId}:viewers`)
+            if (count <= 0) {
+                count = 1
+                await redisClient.set(`stream:${streamId}:viewers`, 1)
+            }
 
             // ── UNIQUE VIEWS TRACKING (Refresh spam rokne ke liye) ──
             // Agar user logged in hai toh uski ID, warna uski IP address lo
@@ -31,7 +34,15 @@ function initSocket(io) {
             }
 
             // Us room ke sab logon ko updated live count bhejo
-            io.to(streamId).emit('viewer-count', { count: parseInt(count) })
+            io.to(streamId).emit('viewer-count', { count: Math.max(0, count) })
+
+            // Agar koi active pinned announcement hai toh join karne wale ko bhejo
+            try {
+                const pinned = await redisClient.get(`stream:${streamId}:pinned_message`)
+                if (pinned) {
+                    socket.emit('pinned-message', JSON.parse(pinned))
+                }
+            } catch (err) {}
         })
 
         // ── 2. Chat message aaya ─────────────────────────────────────────
@@ -48,7 +59,39 @@ function initSocket(io) {
             io.to(streamId).emit('chat-message', payload)
         })
 
-        // ── 3. Real-time Stream Like broadcast ───────────────────────────
+        // ── 3. Pin announcement message in chat ──────────────────────────
+        socket.on('pin-message', async ({ streamId, message, username }) => {
+            if (!streamId || !message?.trim()) return
+
+            const payload = {
+                message: message.trim(),
+                pinnedBy: username || 'Streamer',
+                pinnedAt: new Date().toISOString()
+            }
+
+            try {
+                await redisClient.set(`stream:${streamId}:pinned_message`, JSON.stringify(payload))
+                io.to(streamId).emit('pinned-message', payload)
+                console.log(`📌 Pinned message in stream ${streamId} by ${payload.pinnedBy}`)
+            } catch (err) {
+                console.error('Error pinning message:', err.message)
+            }
+        })
+
+        // ── 4. Unpin announcement message ────────────────────────────────
+        socket.on('unpin-message', async ({ streamId }) => {
+            if (!streamId) return
+
+            try {
+                await redisClient.del(`stream:${streamId}:pinned_message`)
+                io.to(streamId).emit('pinned-message', null)
+                console.log(`📌 Unpinned message in stream ${streamId}`)
+            } catch (err) {
+                console.error('Error unpinning message:', err.message)
+            }
+        })
+
+        // ── 5. Real-time Stream Like broadcast ───────────────────────────
         socket.on('like-stream', ({ streamId, likesCount }) => {
             if (!streamId) return
             io.to(streamId).emit('stream-liked', { likesCount })
@@ -74,14 +117,14 @@ function initSocket(io) {
 // Helper — viewer count kam karo aur broadcast karo
 async function decrementViewer(io, socket, streamId) {
     try {
-        await redisClient.decr(`stream:${streamId}:viewers`)
-        const raw = await redisClient.get(`stream:${streamId}:viewers`)
-        const count = Math.max(0, parseInt(raw) || 0)
+        // Pehle socket ko room se leave karao taaki disconnecting event dobara na ghate
+        socket.leave(streamId)
 
-        // Negative nahi jaana chahiye
-        if (count <= 0) {
-            await redisClient.set(`stream:${streamId}:viewers`, 0)
-        }
+        const raw = await redisClient.get(`stream:${streamId}:viewers`)
+        const current = parseInt(raw) || 0
+        const count = Math.max(0, current - 1)
+
+        await redisClient.set(`stream:${streamId}:viewers`, count)
 
         io.to(streamId).emit('viewer-count', { count })
         console.log(`👋 ${socket.id} left stream: ${streamId} | viewers: ${count}`)

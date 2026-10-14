@@ -38,6 +38,16 @@ const userSchema = new mongoose.Schema({
         maxLength: 200,
         trim: true
     },
+    bannerTheme: {
+        type: String,
+        default: 'purple-nebula'
+    },
+    socialLinks: {
+        twitter: { type: String, default: '', trim: true },
+        discord: { type: String, default: '', trim: true },
+        youtube: { type: String, default: '', trim: true },
+        instagram: { type: String, default: '', trim: true }
+    },
     streamKey: {
         type: String,
         unique: true,

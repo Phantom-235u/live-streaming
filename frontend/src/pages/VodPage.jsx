@@ -1,21 +1,120 @@
 import { useEffect, useRef, useState } from 'react'
-import { useParams, Link, useNavigate } from 'react-router-dom'
+import { useParams, Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import Hls from 'hls.js'
-import { Eye, ThumbsUp, ThumbsDown, Share2, Check, Gauge, MessageSquare, Trash2 } from 'lucide-react'
+import { Eye, ThumbsUp, ThumbsDown, Share2, Check, Gauge, MessageSquare, Trash2, Play, Pause, Volume2, VolumeX, Maximize, PictureInPicture2, Settings, ChevronRight, ArrowLeft } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { usePlayer } from '../context/PlayerContext'
 
 function VodPage() {
     const { id } = useParams()
     const navigate = useNavigate()
+    const location = useLocation()
+    const [searchParams] = useSearchParams()
+    const resumeTime = location.state?.resumeTime || (searchParams.get('t') ? Number(searchParams.get('t')) : 0)
+    const currentTimeRef = useRef(resumeTime || 0)
     const { user } = useAuth()
+    const { openMiniplayer, closeMiniplayer } = usePlayer()
     const videoRef = useRef(null)
     const [stream, setStream] = useState(null)
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
 
+    // Custom Player Controls States
+    const [isPlaying, setIsPlaying] = useState(true)
+    const [isMuted, setIsMuted] = useState(false)
+    const [volume, setVolume] = useState(1)
+    const [currentTime, setCurrentTime] = useState(0)
+    const [duration, setDuration] = useState(0)
+    const [bufferedEnd, setBufferedEnd] = useState(0)
+    const [showControls, setShowControls] = useState(true)
+    const [isPip, setIsPip] = useState(false)
+    const playerWrapperRef = useRef(null)
+    const timelineRef = useRef(null)
+    const controlsTimerRef = useRef(null)
+    const hlsRef = useRef(null)
+
+    // Quality & Settings Menu States
+    const [showSettings, setShowSettings] = useState(false)
+    const [settingsTab, setSettingsTab] = useState('main') // 'main' | 'quality' | 'speed'
+    const [qualityLevels, setQualityLevels] = useState([])
+    const [selectedQuality, setSelectedQuality] = useState('auto')
+    const [currentLevelIndex, setCurrentLevelIndex] = useState(-1)
+    const settingsMenuRef = useRef(null)
+
     // Playback Speed State
     const [playbackSpeed, setPlaybackSpeed] = useState(1)
-    const [isSpeedExpanded, setIsSpeedExpanded] = useState(false)
+
+    // Refs for safe background unmount transfer to floating miniplayer
+    const isPlayingRef = useRef(isPlaying)
+    const streamRef = useRef(stream)
+
+    useEffect(() => {
+        isPlayingRef.current = isPlaying
+    }, [isPlaying])
+
+    useEffect(() => {
+        streamRef.current = stream
+    }, [stream])
+
+    // Mount pe miniplayer close karo (kyunki main player open hai)
+    // Aur unmount pe agar VOD playing thi, toh background miniplayer dock karo!
+    useEffect(() => {
+        closeMiniplayer()
+        return () => {
+            // Cleanly close any native PiP window so it never stays frozen on screen
+            if (document.pictureInPictureElement) {
+                document.exitPictureInPicture().catch(() => {})
+            }
+            if (isPlayingRef.current && streamRef.current?.status === 'ended') {
+                const currentPos = currentTimeRef.current || videoRef.current?.currentTime || 0
+                openMiniplayer({
+                    id,
+                    title: streamRef.current?.title || 'Video Recording',
+                    streamer: streamRef.current?.streamer?.username || streamRef.current?.streamer?.name || 'Creator',
+                    type: 'vod',
+                    currentTime: currentPos
+                })
+            }
+        }
+    }, [id])
+
+    // MediaSession API setup for Native PiP & OS Media Controls
+    useEffect(() => {
+        if (!('mediaSession' in navigator) || !stream) return
+
+        const channel = stream.streamer?.username || stream.streamer?.name || 'Creator'
+        navigator.mediaSession.metadata = new MediaMetadata({
+            title: stream.title || 'Video Recording',
+            artist: channel,
+            artwork: [
+                {
+                    src: `http://localhost:5000/hls/live/${id}/thumbnail.jpg`,
+                    sizes: '512x512',
+                    type: 'image/jpeg'
+                }
+            ]
+        })
+
+        navigator.mediaSession.setActionHandler('play', () => {
+            if (videoRef.current) {
+                videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {})
+            }
+        })
+
+        navigator.mediaSession.setActionHandler('pause', () => {
+            if (videoRef.current) {
+                videoRef.current.pause()
+                setIsPlaying(false)
+            }
+        })
+
+        return () => {
+            try {
+                navigator.mediaSession.setActionHandler('play', null)
+                navigator.mediaSession.setActionHandler('pause', null)
+            } catch (e) {}
+        }
+    }, [stream, id])
 
     // Reaction (Like & Dislike) State
     const [isLiked, setIsLiked] = useState(false)
@@ -358,7 +457,165 @@ function VodPage() {
         }
     }
 
-    // ── Keyboard Shortcuts (Space, K, M, F, Arrows) with Input Guard ──
+    // ── Player Controls & Handlers ─────────────────────────────────────
+    function handlePlayerMouseMove() {
+        setShowControls(true)
+        if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current)
+        controlsTimerRef.current = setTimeout(() => {
+            if (!showSettings) {
+                setShowControls(false)
+            }
+        }, 3500)
+    }
+
+    function togglePlay() {
+        const video = videoRef.current
+        if (!video) return
+        if (video.paused) {
+            video.play().then(() => setIsPlaying(true)).catch(() => {})
+        } else {
+            video.pause()
+            setIsPlaying(false)
+        }
+    }
+
+    function toggleMute() {
+        const video = videoRef.current
+        if (!video) return
+        const nextMuted = !isMuted
+        video.muted = nextMuted
+        setIsMuted(nextMuted)
+        if (nextMuted) {
+            video.volume = 0
+        } else {
+            video.volume = volume || 1
+        }
+    }
+
+    function handleVolumeChange(e) {
+        const val = parseFloat(e.target.value)
+        setVolume(val)
+        const video = videoRef.current
+        if (!video) return
+        video.volume = val
+        if (val === 0) {
+            video.muted = true
+            setIsMuted(true)
+        } else {
+            video.muted = false
+            setIsMuted(false)
+        }
+    }
+
+    function handleSeek(e) {
+        if (!timelineRef.current || !videoRef.current || !duration) return
+        const rect = timelineRef.current.getBoundingClientRect()
+        const clickX = Math.max(0, Math.min(e.clientX - rect.left, rect.width))
+        const pct = clickX / rect.width
+        const targetTime = pct * duration
+        videoRef.current.currentTime = targetTime
+        setCurrentTime(targetTime)
+    }
+
+    function handleSelectQuality(levelIndex) {
+        if (!hlsRef.current) return
+        if (levelIndex === -1) {
+            hlsRef.current.currentLevel = -1
+            setSelectedQuality('auto')
+        } else {
+            hlsRef.current.currentLevel = levelIndex
+            setSelectedQuality(String(levelIndex))
+        }
+        setShowSettings(false)
+        setSettingsTab('main')
+    }
+
+    function handleSpeedChange(speed) {
+        if (videoRef.current) {
+            videoRef.current.playbackRate = speed
+        }
+        setPlaybackSpeed(speed)
+        setShowSettings(false)
+        setSettingsTab('main')
+    }
+
+    // ── Miniplayer Handler (YouTube/Twitch Docking) ───────────────────
+    function handleToggleMiniplayer() {
+        if (document.pictureInPictureElement) {
+            document.exitPictureInPicture().catch(() => {})
+        }
+        const currentPos = currentTimeRef.current || videoRef.current?.currentTime || 0
+        openMiniplayer({
+            id,
+            title: stream?.title || 'Video Recording',
+            streamer: stream?.streamer?.username || stream?.streamer?.name || 'Creator',
+            type: 'vod',
+            currentTime: currentPos
+        })
+        navigate('/')
+    }
+
+    function toggleFullscreen() {
+        const wrapper = playerWrapperRef.current
+        if (!wrapper) return
+        if (!document.fullscreenElement) {
+            wrapper.requestFullscreen().catch(() => {})
+        } else {
+            document.exitFullscreen().catch(() => {})
+        }
+    }
+
+    const formatPlayerTime = (sec) => {
+        if (!sec || isNaN(sec)) return '0:00'
+        const h = Math.floor(sec / 3600)
+        const m = Math.floor((sec % 3600) / 60)
+        const s = Math.floor(sec % 60)
+        if (h > 0) {
+            return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+        }
+        return `${m}:${String(s).padStart(2, '0')}`
+    }
+
+    const getQualityLabel = () => {
+        if (selectedQuality === 'auto') {
+            if (qualityLevels.length > 0 && currentLevelIndex >= 0) {
+                return `Auto (${qualityLevels[currentLevelIndex]?.height}p)`
+            }
+            return 'Auto'
+        }
+        const lvl = qualityLevels[Number(selectedQuality)]
+        return lvl ? `${lvl.height}p` : 'Auto'
+    }
+
+    // Settings Menu Outside Click Listener
+    useEffect(() => {
+        function handleClickOutsideSettings(e) {
+            if (settingsMenuRef.current && !settingsMenuRef.current.contains(e.target)) {
+                setShowSettings(false)
+                setSettingsTab('main')
+            }
+        }
+        if (showSettings) {
+            document.addEventListener('mousedown', handleClickOutsideSettings)
+        }
+        return () => document.removeEventListener('mousedown', handleClickOutsideSettings)
+    }, [showSettings])
+
+    // PiP Event Sync
+    useEffect(() => {
+        const video = videoRef.current
+        if (!video) return
+        const onEnter = () => setIsPip(true)
+        const onLeave = () => setIsPip(false)
+        video.addEventListener('enterpictureinpicture', onEnter)
+        video.addEventListener('leavepictureinpicture', onLeave)
+        return () => {
+            video.removeEventListener('enterpictureinpicture', onEnter)
+            video.removeEventListener('leavepictureinpicture', onLeave)
+        }
+    }, [])
+
+    // ── Keyboard Shortcuts (Space, K, M, F, P, Arrows) with Input Guard ──
     useEffect(() => {
         function handleKeyDown(e) {
             // Guard: Agar input field ya textarea active ho toh shortcuts ignore karo
@@ -374,46 +631,58 @@ function VodPage() {
                 case 'Space':
                 case 'KeyK':
                     e.preventDefault()
-                    if (video.paused) {
-                        video.play().catch(() => {})
-                    } else {
-                        video.pause()
-                    }
+                    togglePlay()
                     break
 
                 case 'KeyM':
                     e.preventDefault()
-                    video.muted = !video.muted
+                    toggleMute()
                     break
 
                 case 'KeyF':
                     e.preventDefault()
-                    if (!document.fullscreenElement) {
-                        video.parentElement?.requestFullscreen().catch(() => {})
-                    } else {
-                        document.exitFullscreen().catch(() => {})
-                    }
+                    toggleFullscreen()
+                    break
+
+                case 'KeyP':
+                    e.preventDefault()
+                    handleToggleMiniplayer()
                     break
 
                 case 'ArrowLeft':
                     e.preventDefault()
                     video.currentTime = Math.max(0, video.currentTime - 5)
+                    setCurrentTime(video.currentTime)
                     break
 
                 case 'ArrowRight':
                     e.preventDefault()
                     video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5)
+                    setCurrentTime(video.currentTime)
                     break
 
                 case 'ArrowUp':
                     e.preventDefault()
-                    video.volume = Math.min(1, Math.round((video.volume + 0.1) * 10) / 10)
-                    video.muted = false
+                    {
+                        const newVol = Math.min(1, Math.round((video.volume + 0.1) * 10) / 10)
+                        video.volume = newVol
+                        video.muted = false
+                        setVolume(newVol)
+                        setIsMuted(false)
+                    }
                     break
 
                 case 'ArrowDown':
                     e.preventDefault()
-                    video.volume = Math.max(0, Math.round((video.volume - 0.1) * 10) / 10)
+                    {
+                        const newVol = Math.max(0, Math.round((video.volume - 0.1) * 10) / 10)
+                        video.volume = newVol
+                        setVolume(newVol)
+                        if (newVol === 0) {
+                            video.muted = true
+                            setIsMuted(true)
+                        }
+                    }
                     break
 
                 default:
@@ -423,7 +692,7 @@ function VodPage() {
 
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [])
+    }, [isMuted, volume])
 
     // Initialize HLS for VOD
     useEffect(() => {
@@ -434,9 +703,32 @@ function VodPage() {
         let hlsInstance;
 
         if (Hls.isSupported()) {
-            hlsInstance = new Hls()
+            hlsInstance = new Hls({
+                enableWorker: true,
+                maxBufferLength: 30,
+                maxMaxBufferLength: 60,
+                startPosition: resumeTime > 0 ? resumeTime : -1
+            })
+            hlsRef.current = hlsInstance
             hlsInstance.loadSource(hlsUrl)
             hlsInstance.attachMedia(videoRef.current)
+
+            hlsInstance.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
+                if (data?.levels && data.levels.length > 0) {
+                    setQualityLevels(data.levels)
+                }
+                if (videoRef.current) {
+                    if (resumeTime > 0) {
+                        videoRef.current.currentTime = resumeTime
+                    }
+                    videoRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false))
+                }
+            })
+
+            hlsInstance.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
+                setCurrentLevelIndex(data.level)
+            })
+
             hlsInstance.on(Hls.Events.ERROR, (event, data) => {
                 if (data.fatal) {
                     setError('Recording unavailable — video files may have been deleted from server.')
@@ -473,45 +765,234 @@ function VodPage() {
     return (
         <div className="vod-page">
             <div className="vod-container">
-                <div className="vod-player-wrapper">
-                    {/* native controls attribute se aage pichhe karne ka option milega */}
+                <div 
+                    className="vod-player-wrapper"
+                    ref={playerWrapperRef}
+                    onMouseMove={handlePlayerMouseMove}
+                    onMouseEnter={() => setShowControls(true)}
+                    onMouseLeave={() => !showSettings && setShowControls(false)}
+                >
                     <video 
                         ref={videoRef} 
                         className="vod-video" 
-                        controls 
                         autoPlay 
+                        playsInline
+                        controls={false}
+                        controlsList="nodownload nofullscreen noremoteplayback"
+                        onContextMenu={(e) => e.preventDefault()}
                         poster={`http://localhost:5000/hls/live/${stream._id}/thumbnail.jpg`}
-                    ></video>
+                        onClick={togglePlay}
+                        onPlay={() => setIsPlaying(true)}
+                        onPause={() => setIsPlaying(false)}
+                        onTimeUpdate={() => {
+                            const v = videoRef.current
+                            if (!v) return
+                            setCurrentTime(v.currentTime)
+                            currentTimeRef.current = v.currentTime
+                            if (v.buffered.length > 0) {
+                                setBufferedEnd(v.buffered.end(v.buffered.length - 1))
+                            }
+                        }}
+                        onLoadedMetadata={() => {
+                            if (videoRef.current) {
+                                setDuration(videoRef.current.duration)
+                                if (resumeTime > 0 && Math.abs(videoRef.current.currentTime - resumeTime) > 2) {
+                                    videoRef.current.currentTime = resumeTime
+                                }
+                            }
+                        }}
+                    />
 
-                    {/* YouTube Style Inside-Player Speed Control */}
-                    <div 
-                        className={`vod-inplayer-speed ${isSpeedExpanded ? 'expanded' : ''}`}
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <button 
-                            type="button" 
-                            className="vod-inplayer-speed-badge"
-                            onClick={() => setIsSpeedExpanded(prev => !prev)}
-                            title="Playback Speed"
+                    {/* Custom Controls Overlay */}
+                    <div className={`player-controls-overlay ${showControls ? 'visible' : 'hidden'}`}>
+                        {/* Seekbar / Timeline */}
+                        <div 
+                            className="vod-timeline-wrapper"
+                            ref={timelineRef}
+                            onClick={handleSeek}
                         >
-                            <Gauge size={14} />
-                            <span>{playbackSpeed}x</span>
-                        </button>
-
-                        <div className="vod-inplayer-speed-options">
-                            {[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => (
-                                <button
-                                    key={s}
-                                    type="button"
-                                    className={`inplayer-speed-opt ${playbackSpeed === s ? 'active' : ''}`}
-                                    onClick={() => {
-                                        handleSpeedChange(s)
-                                        setIsSpeedExpanded(false)
-                                    }}
+                            <div className="vod-timeline-track">
+                                <div 
+                                    className="vod-timeline-buffered" 
+                                    style={{ width: `${duration > 0 ? (bufferedEnd / duration) * 100 : 0}%` }} 
+                                />
+                                <div 
+                                    className="vod-timeline-played" 
+                                    style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }} 
                                 >
-                                    {s}x
+                                    <div className="vod-timeline-handle" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="player-controls-bottom">
+                            <div className="player-controls-left">
+                                <button className="player-btn" onClick={togglePlay} title={isPlaying ? "Pause (k)" : "Play (k)"}>
+                                    {isPlaying ? <Pause size={20} /> : <Play size={20} />}
                                 </button>
-                            ))}
+
+                                <div className="vod-volume-container">
+                                    <button className="player-btn volume-btn" onClick={toggleMute} title={isMuted ? "Unmute (m)" : "Mute (m)"}>
+                                        {isMuted || volume === 0 ? <VolumeX size={20} /> : <Volume2 size={20} />}
+                                    </button>
+                                    <input 
+                                        type="range"
+                                        min="0"
+                                        max="1"
+                                        step="0.05"
+                                        value={isMuted ? 0 : volume}
+                                        onChange={handleVolumeChange}
+                                        className="vod-volume-slider"
+                                        title="Volume"
+                                    />
+                                </div>
+
+                                <span className="vod-time-display">
+                                    {formatPlayerTime(currentTime)} / {formatPlayerTime(duration)}
+                                </span>
+                            </div>
+
+                            <div className="player-controls-right">
+                                {/* Unified YouTube-Style Settings Menu */}
+                                <div className="player-settings-wrapper" ref={settingsMenuRef}>
+                                    <button 
+                                        className={`player-btn ${showSettings ? 'active' : ''}`}
+                                        onClick={() => {
+                                            setShowSettings(prev => !prev)
+                                            setSettingsTab('main')
+                                        }}
+                                        title="Settings (Quality & Speed)"
+                                    >
+                                        <Settings size={20} color={showSettings ? "#c084fc" : "currentColor"} />
+                                    </button>
+
+                                    {showSettings && (
+                                        <div className="player-settings-popup" style={{ minWidth: '220px' }}>
+                                            {settingsTab === 'main' ? (
+                                                <>
+                                                    <div className="settings-popup-header">
+                                                        <span>Playback Settings</span>
+                                                    </div>
+                                                    <div className="settings-quality-list">
+                                                        <button 
+                                                            className="settings-opt-item" 
+                                                            onClick={() => setSettingsTab('quality')}
+                                                        >
+                                                            <span>Quality</span>
+                                                            <div className="opt-label-group">
+                                                                <span className="opt-subtext">{getQualityLabel()}</span>
+                                                                <ChevronRight size={14} color="#94a3b8" />
+                                                            </div>
+                                                        </button>
+                                                        <button 
+                                                            className="settings-opt-item" 
+                                                            onClick={() => setSettingsTab('speed')}
+                                                        >
+                                                            <span>Playback Speed</span>
+                                                            <div className="opt-label-group">
+                                                                <span className="opt-subtext">{playbackSpeed === 1 ? 'Normal' : `${playbackSpeed}x`}</span>
+                                                                <ChevronRight size={14} color="#94a3b8" />
+                                                            </div>
+                                                        </button>
+                                                    </div>
+                                                </>
+                                            ) : settingsTab === 'quality' ? (
+                                                <>
+                                                    <button className="settings-popup-back-btn" onClick={() => setSettingsTab('main')}>
+                                                        <ArrowLeft size={14} /> Back
+                                                    </button>
+                                                    <div className="settings-popup-header">
+                                                        <span>Select Quality</span>
+                                                    </div>
+                                                    <div className="settings-quality-list">
+                                                        <button 
+                                                            className={`settings-opt-item ${selectedQuality === 'auto' ? 'active' : ''}`}
+                                                            onClick={() => handleSelectQuality(-1)}
+                                                        >
+                                                            <div className="opt-label-group">
+                                                                <span>Auto</span>
+                                                                {qualityLevels.length > 0 && currentLevelIndex >= 0 && (
+                                                                    <span className="opt-subtext">
+                                                                        ({qualityLevels[currentLevelIndex]?.height}p)
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            {selectedQuality === 'auto' && <Check size={14} color="#c084fc" />}
+                                                        </button>
+
+                                                        {qualityLevels.length > 0 ? (
+                                                            [...qualityLevels]
+                                                                .map((lvl, originalIndex) => ({ ...lvl, originalIndex }))
+                                                                .sort((a, b) => (b.height || 0) - (a.height || 0))
+                                                                .filter((lvl, i, arr) => i === arr.findIndex(l => l.height === lvl.height))
+                                                                .map((lvl) => (
+                                                                    <button 
+                                                                        key={lvl.originalIndex}
+                                                                        className={`settings-opt-item ${selectedQuality === String(lvl.originalIndex) ? 'active' : ''}`}
+                                                                        onClick={() => handleSelectQuality(lvl.originalIndex)}
+                                                                    >
+                                                                        <span>{lvl.height}p {lvl.height >= 720 ? 'HD' : ''}</span>
+                                                                        {selectedQuality === String(lvl.originalIndex) && <Check size={14} color="#c084fc" />}
+                                                                    </button>
+                                                                ))
+                                                        ) : (
+                                                            <button 
+                                                                className={`settings-opt-item ${selectedQuality === 'source' ? 'active' : ''}`}
+                                                                onClick={() => {
+                                                                    setSelectedQuality('source')
+                                                                    setShowSettings(false)
+                                                                }}
+                                                            >
+                                                                <span>1080p HD (Source)</span>
+                                                                {selectedQuality === 'source' && <Check size={14} color="#c084fc" />}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <button className="settings-popup-back-btn" onClick={() => setSettingsTab('main')}>
+                                                        <ArrowLeft size={14} /> Back
+                                                    </button>
+                                                    <div className="settings-popup-header">
+                                                        <span>Playback Speed</span>
+                                                    </div>
+                                                    <div className="settings-quality-list">
+                                                        {[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => (
+                                                            <button 
+                                                                key={s}
+                                                                className={`settings-opt-item ${playbackSpeed === s ? 'active' : ''}`}
+                                                                onClick={() => handleSpeedChange(s)}
+                                                            >
+                                                                <span>{s === 1 ? 'Normal' : `${s}x`}</span>
+                                                                {playbackSpeed === s && <Check size={14} color="#c084fc" />}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Miniplayer (Picture-in-Picture) */}
+                                <button 
+                                    className="player-btn"
+                                    onClick={handleToggleMiniplayer}
+                                    title="Miniplayer (p)"
+                                >
+                                    <PictureInPicture2 size={20} />
+                                </button>
+
+                                {/* Fullscreen */}
+                                <button 
+                                    className="player-btn"
+                                    onClick={toggleFullscreen}
+                                    title="Fullscreen (f)"
+                                >
+                                    <Maximize size={20} />
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -544,7 +1025,7 @@ function VodPage() {
                             {/* 1. Views: Icon + Number only */}
                             <span className="vod-stat" title="Total Views">
                                 <Eye size={16} />
-                                <span>{(stream.viewers || 0).toLocaleString()}</span>
+                                <span>{(Math.max(0, stream.viewers || 0)).toLocaleString()}</span>
                             </span>
 
                             {/* 2. YouTube Segmented Like & Dislike Pill */}

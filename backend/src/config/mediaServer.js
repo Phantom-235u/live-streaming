@@ -22,14 +22,64 @@ function clearOutputDir(outputDir) {
         if (fs.existsSync(outputDir)) {
             const files = fs.readdirSync(outputDir)
             for (const file of files) {
-                try { fs.unlinkSync(path.join(outputDir, file)) } catch (e) {}
+                const fullPath = path.join(outputDir, file)
+                try {
+                    if (fs.lstatSync(fullPath).isDirectory()) {
+                        fs.rmSync(fullPath, { recursive: true, force: true })
+                    } else {
+                        fs.unlinkSync(fullPath)
+                    }
+                } catch (e) {}
             }
-            console.log(`[FFmpeg] Cleared ${files.length} files from output dir`)
+            console.log(`[FFmpeg] Cleared files and subdirs from output dir`)
         } else {
             fs.mkdirSync(outputDir, { recursive: true })
         }
     } catch (e) {
         console.error('[FFmpeg] Error clearing output dir:', e.message)
+    }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Helper: Stream khatam hone par sabhi variant playlists (0, 1, 2) mein ENDLIST likho
+// Multi-bitrate HLS specification: Media playlists mein #EXT-X-ENDLIST hona zaroori hai
+// taaki VOD player ko pata chale stream end ho gayi hai aur video loop na kare.
+// ────────────────────────────────────────────────────────────────────────────
+function writeEndlistToPlaylists(outputDir) {
+    if (!outputDir || !fs.existsSync(outputDir)) return
+
+    let written = false
+    // 1. Variant playlists (0, 1, 2)
+    const renditions = ['0', '1', '2']
+    for (const r of renditions) {
+        const vPath = path.join(outputDir, r, 'index.m3u8')
+        if (fs.existsSync(vPath)) {
+            try {
+                const content = fs.readFileSync(vPath, 'utf8')
+                if (!content.includes('#EXT-X-ENDLIST')) {
+                    fs.appendFileSync(vPath, '\n#EXT-X-ENDLIST\n')
+                    written = true
+                }
+            } catch (err) {
+                console.error(`[RTMP] Error writing ENDLIST to variant ${r}:`, err.message)
+            }
+        }
+    }
+
+    // 2. Single root index.m3u8 check (agar single-bitrate fallback ho)
+    const rootPath = path.join(outputDir, 'index.m3u8')
+    if (fs.existsSync(rootPath)) {
+        try {
+            const content = fs.readFileSync(rootPath, 'utf8')
+            if (!content.includes('#EXT-X-STREAM-INF') && !content.includes('#EXT-X-ENDLIST')) {
+                fs.appendFileSync(rootPath, '\n#EXT-X-ENDLIST\n')
+                written = true
+            }
+        } catch (err) {}
+    }
+
+    if (written) {
+        console.log('[RTMP] #EXT-X-ENDLIST written to HLS playlists')
     }
 }
 
@@ -84,47 +134,99 @@ function spawnFFmpeg(streamKey, capturedStreamId, outputDir, restartCount = 0) {
         clearOutputDir(outputDir)
     }
 
+    // CRITICAL for Windows: Create rendition directories (0, 1, 2) before spawning FFmpeg
+    // Windows pe FFmpeg subdirectories auto-create nahi karta, crash ho jata hai
+    ['0', '1', '2'].forEach(dir => {
+        const rDir = path.join(outputDir, dir)
+        if (!fs.existsSync(rDir)) {
+            fs.mkdirSync(rDir, { recursive: true })
+        }
+    })
+
     const ffmpeg = spawn(FFMPEG_PATH, [
         // ── INPUT ────────────────────────────────────────────────────────────────
         '-hwaccel', 'auto',   // GPU se decode karo (DXVA2/CUDA) — CPU load kam
         '-i', `rtmp://localhost/live/${streamKey}`,
 
-        // ── VIDEO: NVENC GPU encoding ────────────────────────────────────────────
-        // KEY FIX 1: -vsync 1 aur -async 1 → Jab OBS screen static hoti hai (kuch nahi hilta), 
-        // OBS frames drop kar deta hai. Us vajah se FFmpeg naye TS segments banana band kar deta tha.
-        // Ye flags FFmpeg ko force karte hain ki hamesha frames generate kare chahe input empty ho.
+        // ── FILTER COMPLEX: 3 Renditions (1080p, 720p, 480p) + Thumbnail ─────────
+        // [v0]       -> 1080p source passthrough
+        // [v1]       -> 1280x720 video rendition
+        // [v1_thumb] -> 1280x720 dedicated frame for thumbnail generator
+        // [v2]       -> 854x480 video rendition
+        '-filter_complex',
+        '[0:v]split=3[v0_in][v1_in][v2_in];[v0_in]scale=w=1920:h=1080[v0];[v1_in]scale=w=1280:h=720,split=2[v1][v1_thumb];[v2_in]scale=w=854:h=480[v2]',
+
+        // ── COMMON ENCODING FLAGS ────────────────────────────────────────────────
         '-async', '1',
         '-vsync', '1',
         '-r', '30',           // Output 30fps force karo
-        
-        '-c:v', 'h264_nvenc',
-        '-profile:v', 'main', // Main profile — best browser compatibility
-        '-preset', 'p2',      // p2 = fast but more stable than p1
-        '-tune', 'll',        // ll = low latency (live ke liye)
         '-g', '60',           // Strictly 2 sec keyframe at 30fps
-        // KEY FIX 2: -forced-idr 1 → har -g interval pe IDR frame force karo
-        //   Normal keyframe → browser skip kar sakta hai
-        //   IDR frame → browser guaranteed decodable → HLS seeking sahi kaam kare
-        '-forced-idr', '1',
-        '-rc', 'vbr',         // Variable bitrate
-        '-cq', '28',          // Quality factor
-        '-b:v', '2500k',      // Target bitrate 2.5 Mbps
-        '-maxrate', '4000k',  // Max bitrate cap
-        '-bufsize', '5000k',  // Buffer size
+        '-forced-idr', '1',   // Har 2s pe IDR frame force karo — instant HLS seeking
 
-        // ── AUDIO ────────────────────────────────────────────────────────────────
-        '-c:a', 'copy',
+        // ── STREAM MAPPING ───────────────────────────────────────────────────────
+        // Rendition 0: 1080p Video + Audio
+        '-map', '[v0]',
+        '-map', '0:a?',
+        // Rendition 1: 720p Video + Audio
+        '-map', '[v1]',
+        '-map', '0:a?',
+        // Rendition 2: 480p Video + Audio
+        '-map', '[v2]',
+        '-map', '0:a?',
 
-        // ── HLS OUTPUT ───────────────────────────────────────────────────────────
+        // ── VIDEO CODEC & BITRATES (NVENC GPU) ───────────────────────────────────
+        // Rendition 0: 1080p Source High (~3000 kbps)
+        '-c:v:0', 'h264_nvenc',
+        '-profile:v:0', 'main',
+        '-preset:v:0', 'p2',
+        '-tune:v:0', 'll',
+        '-rc:v:0', 'vbr',
+        '-cq:v:0', '26',
+        '-b:v:0', '3000k',
+        '-maxrate:v:0', '3500k',
+        '-bufsize:v:0', '5000k',
+
+        // Rendition 1: 720p Medium (~1600 kbps)
+        '-c:v:1', 'h264_nvenc',
+        '-profile:v:1', 'main',
+        '-preset:v:1', 'p2',
+        '-tune:v:1', 'll',
+        '-rc:v:1', 'vbr',
+        '-cq:v:1', '28',
+        '-b:v:1', '1600k',
+        '-maxrate:v:1', '2000k',
+        '-bufsize:v:1', '3000k',
+
+        // Rendition 2: 480p Low (~700 kbps)
+        '-c:v:2', 'h264_nvenc',
+        '-profile:v:2', 'main',
+        '-preset:v:2', 'p2',
+        '-tune:v:2', 'll',
+        '-rc:v:2', 'vbr',
+        '-cq:v:2', '30',
+        '-b:v:2', '700k',
+        '-maxrate:v:2', '900k',
+        '-bufsize:v:2', '1500k',
+
+        // ── AUDIO CODEC ──────────────────────────────────────────────────────────
+        '-c:a', 'aac',
+        '-b:a', '128k',
+        '-ar', '44100',
+
+        // ── MULTI-BITRATE HLS OUTPUT ─────────────────────────────────────────────
         '-f', 'hls',
         '-hls_time', '2',             // 2 seconds per segment
-        '-hls_list_size', '0',        // VOD SUPPORT: 0 means keep all segments (playlist will grow)
-        `${outputDir}/index.m3u8`,
+        '-hls_list_size', '0',        // VOD support: keep all segments in playlist
+        '-master_pl_name', 'index.m3u8',
+        '-var_stream_map', 'v:0,a:0 v:1,a:1 v:2,a:2',
+        '-hls_segment_filename', `${outputDir}/%v/segment%d.ts`,
+        `${outputDir}/%v/index.m3u8`,
 
         // ── THUMBNAIL OUTPUT (Har 10 sec mein update) ────────────────────────────
+        '-map', '[v1_thumb]',
         '-f', 'image2',               // Image format
         '-update', '1',               // Ek hi file ko baar-baar overwrite karo
-        '-r', '1/10',                 // Har 10 second mein 1 frame (1 divided by 10)
+        '-r', '1/10',                 // Har 10 second mein 1 frame
         `${outputDir}/thumbnail.jpg`
     ], {
         stdio: ['pipe', 'pipe', 'pipe']
@@ -207,18 +309,7 @@ function spawnFFmpeg(streamKey, capturedStreamId, outputDir, restartCount = 0) {
         }
 
         // STEP 2: ENDLIST BAAD MEIN (DB already 'ended' hai)
-        const m3u8Path = path.join(outputDir, 'index.m3u8')
-        if (fs.existsSync(m3u8Path)) {
-            try {
-                const content = fs.readFileSync(m3u8Path, 'utf8')
-                if (!content.includes('#EXT-X-ENDLIST')) {
-                    fs.appendFileSync(m3u8Path, '\n#EXT-X-ENDLIST\n')
-                    console.log('[RTMP] #EXT-X-ENDLIST written')
-                }
-            } catch (e) {
-                console.error('[RTMP] Could not write ENDLIST:', e.message)
-            }
-        }
+        writeEndlistToPlaylists(outputDir)
 
         activeStreams.delete(streamKey)
     })
@@ -334,15 +425,7 @@ nms.on('donePublish', async (session) => {
                         console.log('[RTMP] Stream ended in DB (donePublish fallback)')
                     } catch (dbErr) {}
                 }
-                try {
-                    const m3u8Path = path.join(streamData.outputDir, 'index.m3u8')
-                    if (fs.existsSync(m3u8Path)) {
-                        const content = fs.readFileSync(m3u8Path, 'utf8')
-                        if (!content.includes('#EXT-X-ENDLIST')) {
-                            fs.appendFileSync(m3u8Path, '\n#EXT-X-ENDLIST\n')
-                        }
-                    }
-                } catch (e) {}
+                writeEndlistToPlaylists(streamData.outputDir)
             }
 
             // Safety: 5s baad force kill (Windows ke liye taskkill zaroori hota hai kabhi kabhi)

@@ -18,6 +18,8 @@ import { Radio, LogOut } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 // user aur logout function lenge
 
+import UserDropdownMenu from './UserDropdownMenu'
+
 function Navbar() {
     const { user, logout } = useAuth()
     // user = null        → logged out hai
@@ -55,19 +57,8 @@ function Navbar() {
                             <Radio size={14} /> Go Live
                         </Link>
 
-                        {/* Avatar → click pe dashboard khulega
-                            user.username ka pehla letter capital karke dikhate hain */}
-                        <Link to="/dashboard" className="nav-user">
-                            <div className="nav-avatar">
-                                {user?.username?.charAt(0).toUpperCase()}
-                                {/* ?. = optional chaining → agar user null ho toh crash nahi hoga */}
-                            </div>
-                        </Link>
-
-                        {/* Logout button */}
-                        <button className="btn-logout" onClick={handleLogout}>
-                            <LogOut size={15} />
-                        </button>
+                        {/* Twitch-style User Profile Dropdown Menu */}
+                        <UserDropdownMenu />
                     </>
                 ) : (
                     // ── LOGGED OUT STATE ─────────────────────────────

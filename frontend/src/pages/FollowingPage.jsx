@@ -182,7 +182,7 @@ function FollowingPage() {
                                                 <span className="live-badge">● LIVE</span>
                                                 <span className="viewer-count">
                                                     <Eye size={12} style={{ marginRight: '4px' }} />
-                                                    {(stream.viewers || 0).toLocaleString()}
+                                                    {(Math.max(0, stream.viewers || 0)).toLocaleString()}
                                                 </span>
                                             </div>
                                             <div className="stream-info" style={{ display: 'flex', gap: '12px', padding: '12px' }}>
@@ -229,7 +229,7 @@ function FollowingPage() {
                                                 <span className="time-ago-badge">{formatTimeAgo(stream.createdAt)}</span>
                                                 <span className="viewer-count">
                                                     <Eye size={12} style={{ marginRight: '4px' }} />
-                                                    {(stream.viewers || 0).toLocaleString()}
+                                                    {(Math.max(0, stream.viewers || 0)).toLocaleString()}
                                                 </span>
                                             </div>
                                             <div className="stream-info" style={{ display: 'flex', gap: '12px', padding: '12px' }}>
@@ -265,7 +265,7 @@ function FollowingPage() {
                                 const color = getRandomColor(creator.username)
                                 return (
                                     <div key={creator._id} style={{ background: '#14141c', border: '1px solid #222230', borderRadius: '12px', padding: '16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                                        <Link to={`/channel/${creator.username}`} style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, textDecoration: 'none', color: 'inherit' }}>
                                             <div style={{ width: '42px', height: '42px', minWidth: '42px', borderRadius: '50%', background: color, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '1.1rem' }}>
                                                 {creator.username?.charAt(0).toUpperCase()}
                                             </div>
@@ -277,7 +277,7 @@ function FollowingPage() {
                                                     @{creator.username}
                                                 </p>
                                             </div>
-                                        </div>
+                                        </Link>
 
                                         <button
                                             onClick={() => handleUnfollow(creator._id)}

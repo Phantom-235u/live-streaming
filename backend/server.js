@@ -35,8 +35,13 @@ connectDB()
         try {
             await Stream.updateMany({ status: 'live' }, { $set: { status: 'ended' } })
             console.log('🧹 Cleaned up ghost streams on startup')
+            const viewerKeys = await redisClient.keys('stream:*:viewers')
+            if (viewerKeys && viewerKeys.length > 0) {
+                await redisClient.del(...viewerKeys)
+                console.log(`🧹 Cleaned up ${viewerKeys.length} stale Redis viewer keys on startup`)
+            }
         } catch(err) {
-            console.log('Failed to clean ghost streams', err)
+            console.log('Failed to clean ghost streams/keys', err)
         }
 
         server.listen(PORT, () => {

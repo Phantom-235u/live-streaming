@@ -18,9 +18,17 @@ import {
     Users, Video, Film, Eye, Key, Clock,
     Radio, Pencil, Calendar, Copy, Check,
     EyeOff, ChevronRight, TrendingUp, Heart,
-    Activity, Lock, X, CheckCircle
+    Activity, Lock, X, CheckCircle, Palette,
+    Tv, Globe, ExternalLink, Sparkles, User as UserIcon
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import {
+    BANNER_THEMES,
+    TwitterIcon,
+    DiscordIcon,
+    YoutubeIcon,
+    InstagramIcon
+} from '../utils/channelThemes'
 
 // Milliseconds ko human readable duration ("2h 15m" ya "45 min") mein convert karne ka helper
 function formatDuration(ms) {
@@ -62,18 +70,25 @@ function DashboardPage() {
     const [loadingStreams, setLoadingStreams] = useState(true)
     const [endingStreamId, setEndingStreamId] = useState(null) // Jis stream ko delete kar rahe hain uska ID
 
-    // ── Edit Profile Modal State ───────────────────────────────────────
+    // ── Edit Profile & Customize Modal State ───────────────────────────
     const [showEditModal, setShowEditModal] = useState(false)
+    const [modalTab, setModalTab] = useState('profile') // 'profile' | 'banner' | 'social'
     const [editName, setEditName] = useState('')
     const [editUsername, setEditUsername] = useState('')
     const [editBio, setEditBio] = useState('')
     const [editGender, setEditGender] = useState('others')
     const [editDob, setEditDob] = useState('')
+    const [editBannerTheme, setEditBannerTheme] = useState('purple-nebula')
+    const [editSocialTwitter, setEditSocialTwitter] = useState('')
+    const [editSocialDiscord, setEditSocialDiscord] = useState('')
+    const [editSocialYoutube, setEditSocialYoutube] = useState('')
+    const [editSocialInstagram, setEditSocialInstagram] = useState('')
     const [savingProfile, setSavingProfile] = useState(false)
     const [profileError, setProfileError] = useState('')
     const [profileSuccess, setProfileSuccess] = useState('')
 
-    function openEditModal() {
+    function openEditModal(tab = 'profile') {
+        setModalTab(tab)
         setEditName(user?.name || '')
         setEditUsername(user?.username || '')
         setEditBio(user?.bio || '')
@@ -86,19 +101,26 @@ function DashboardPage() {
             }
         }
         setEditDob(initialDob)
+        setEditBannerTheme(user?.bannerTheme || 'purple-nebula')
+        setEditSocialTwitter(user?.socialLinks?.twitter || '')
+        setEditSocialDiscord(user?.socialLinks?.discord || '')
+        setEditSocialYoutube(user?.socialLinks?.youtube || '')
+        setEditSocialInstagram(user?.socialLinks?.instagram || '')
         setProfileError('')
         setProfileSuccess('')
         setShowEditModal(true)
     }
 
     async function handleSaveProfile(e) {
-        e.preventDefault()
+        if (e) e.preventDefault()
         if (!editName.trim()) {
             setProfileError('Full Name cannot be empty')
+            setModalTab('profile')
             return
         }
         if (!editUsername.trim()) {
             setProfileError('Username cannot be empty')
+            setModalTab('profile')
             return
         }
 
@@ -119,7 +141,14 @@ function DashboardPage() {
                     username: editUsername.trim(),
                     bio: editBio.trim(),
                     gender: editGender,
-                    dob: editDob || undefined
+                    dob: editDob || undefined,
+                    bannerTheme: editBannerTheme,
+                    socialLinks: {
+                        twitter: editSocialTwitter.trim(),
+                        discord: editSocialDiscord.trim(),
+                        youtube: editSocialYoutube.trim(),
+                        instagram: editSocialInstagram.trim()
+                    }
                 })
             })
 
@@ -132,10 +161,10 @@ function DashboardPage() {
             if (updateUser) {
                 updateUser(data.data)
             }
-            setProfileSuccess('Profile updated successfully!')
+            setProfileSuccess('Profile & Channel updated successfully!')
             setTimeout(() => {
                 setShowEditModal(false)
-            }, 600)
+            }, 750)
         } catch (err) {
             setProfileError('Network error while updating profile')
         } finally {
@@ -320,8 +349,11 @@ function DashboardPage() {
                         <Link to="/go-live" className="btn-primary dash-btn">
                             <Radio size={15} /> Go Live
                         </Link>
-                        <button className="btn-secondary dash-btn" onClick={openEditModal}>
-                            <Pencil size={15} /> Edit Profile
+                        <Link to={`/channel/${user?.username}`} className="btn-secondary dash-btn">
+                            <Tv size={15} /> View Channel
+                        </Link>
+                        <button className="btn-secondary dash-btn" onClick={() => openEditModal('profile')}>
+                            <Palette size={15} /> Customize Channel
                         </button>
                     </div>
                 </div>
@@ -457,7 +489,7 @@ function DashboardPage() {
                                                 {stream.status === 'live' ? 'Live' : stream.status}
                                             </span>
                                             <span className="dash-stream-viewers">
-                                                <Eye size={13} /> {stream.viewers || 0}
+                                                <Eye size={13} /> {Math.max(0, stream.viewers || 0)}
                                             </span>
                                             <button
                                                 className="btn-end-stream"
@@ -484,18 +516,56 @@ function DashboardPage() {
             </div>
 
             {/* ══════════════════════════════════════════
-                6. EDIT PROFILE MODAL
+                6. CUSTOMIZE CHANNEL & PROFILE MODAL
             ══════════════════════════════════════════ */}
             {showEditModal && (
                 <div className="modal-backdrop" onClick={() => setShowEditModal(false)}>
-                    <div className="edit-profile-modal" onClick={e => e.stopPropagation()}>
+                    <div className="edit-profile-modal customize-channel-modal" onClick={e => e.stopPropagation()}>
+                        {/* Modal Header */}
                         <div className="modal-header">
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                                <Pencil size={18} color="#a855f7" />
-                                <h3>Edit Profile</h3>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                                <div className="modal-header-icon-box">
+                                    <Palette size={19} color="#a855f7" />
+                                </div>
+                                <div>
+                                    <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 700, color: '#fff' }}>
+                                        Customize Channel
+                                    </h3>
+                                    <p style={{ margin: '2px 0 0 0', fontSize: '0.8rem', color: '#9ca3af' }}>
+                                        Personalize your channel theme, profile details, and social links
+                                    </p>
+                                </div>
                             </div>
                             <button className="modal-close-btn" onClick={() => setShowEditModal(false)}>
                                 <X size={18} />
+                            </button>
+                        </div>
+
+                        {/* Modal Sub-Tabs */}
+                        <div className="modal-subtabs">
+                            <button
+                                type="button"
+                                className={`modal-subtab-btn ${modalTab === 'profile' ? 'active' : ''}`}
+                                onClick={() => setModalTab('profile')}
+                            >
+                                <UserIcon size={14} />
+                                <span>Profile Info</span>
+                            </button>
+                            <button
+                                type="button"
+                                className={`modal-subtab-btn ${modalTab === 'banner' ? 'active' : ''}`}
+                                onClick={() => setModalTab('banner')}
+                            >
+                                <Palette size={14} />
+                                <span>Banner Theme</span>
+                            </button>
+                            <button
+                                type="button"
+                                className={`modal-subtab-btn ${modalTab === 'social' ? 'active' : ''}`}
+                                onClick={() => setModalTab('social')}
+                            >
+                                <Globe size={14} />
+                                <span>Social Links</span>
                             </button>
                         </div>
 
@@ -512,92 +582,244 @@ function DashboardPage() {
                         )}
 
                         <form onSubmit={handleSaveProfile} className="edit-profile-form">
-                            {/* Full Name */}
-                            <div className="form-group">
-                                <label>Full Name <span style={{ color: '#ef4444' }}>*</span></label>
-                                <input
-                                    type="text"
-                                    value={editName}
-                                    onChange={e => setEditName(e.target.value)}
-                                    placeholder="Your full name"
-                                    required
-                                    maxLength={50}
-                                />
-                            </div>
+                            {/* ── TAB 1: PROFILE INFO ── */}
+                            {modalTab === 'profile' && (
+                                <div className="modal-tab-content">
+                                    {/* Full Name */}
+                                    <div className="form-group">
+                                        <label>Full Name <span style={{ color: '#ef4444' }}>*</span></label>
+                                        <input
+                                            type="text"
+                                            value={editName}
+                                            onChange={e => setEditName(e.target.value)}
+                                            placeholder="Your full name"
+                                            required
+                                            maxLength={50}
+                                        />
+                                    </div>
 
-                            {/* Username */}
-                            <div className="form-group">
-                                <label>Username <span style={{ color: '#ef4444' }}>*</span></label>
-                                <input
-                                    type="text"
-                                    value={editUsername}
-                                    onChange={e => setEditUsername(e.target.value)}
-                                    placeholder="username"
-                                    required
-                                    maxLength={30}
-                                />
-                            </div>
+                                    {/* Username */}
+                                    <div className="form-group">
+                                        <label>Username <span style={{ color: '#ef4444' }}>*</span></label>
+                                        <input
+                                            type="text"
+                                            value={editUsername}
+                                            onChange={e => setEditUsername(e.target.value)}
+                                            placeholder="username"
+                                            required
+                                            maxLength={30}
+                                        />
+                                    </div>
 
-                            {/* Email (Read Only - Locked) */}
-                            <div className="form-group">
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <label>Email Address</label>
-                                    <span style={{ fontSize: '0.75rem', color: '#888', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                        <Lock size={11} /> Read-only
-                                    </span>
+                                    {/* Email (Read Only - Locked) */}
+                                    <div className="form-group">
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <label>Email Address</label>
+                                            <span style={{ fontSize: '0.75rem', color: '#888', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                <Lock size={11} /> Read-only
+                                            </span>
+                                        </div>
+                                        <input
+                                            type="email"
+                                            value={user?.email || ''}
+                                            disabled
+                                            className="input-disabled"
+                                            title="Email cannot be changed without OTP verification"
+                                        />
+                                    </div>
+
+                                    {/* Bio */}
+                                    <div className="form-group">
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <label>Channel Bio</label>
+                                            <span style={{ fontSize: '0.75rem', color: '#777' }}>
+                                                {editBio.length}/200
+                                            </span>
+                                        </div>
+                                        <textarea
+                                            rows={3}
+                                            value={editBio}
+                                            onChange={e => setEditBio(e.target.value)}
+                                            placeholder="Tell viewers about yourself and what you stream..."
+                                            maxLength={200}
+                                            className="modal-textarea"
+                                        />
+                                    </div>
+
+                                    {/* Gender & DOB Row */}
+                                    <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                                        <div className="form-group">
+                                            <label>Gender</label>
+                                            <select
+                                                value={editGender}
+                                                onChange={e => setEditGender(e.target.value)}
+                                                className="modal-select"
+                                            >
+                                                <option value="male">Male</option>
+                                                <option value="female">Female</option>
+                                                <option value="others">Others / Prefer not to say</option>
+                                            </select>
+                                        </div>
+
+                                        <div className="form-group">
+                                            <label>Date of Birth</label>
+                                            <input
+                                                type="date"
+                                                value={editDob}
+                                                onChange={e => setEditDob(e.target.value)}
+                                                className="modal-date-input"
+                                            />
+                                        </div>
+                                    </div>
                                 </div>
-                                <input
-                                    type="email"
-                                    value={user?.email || ''}
-                                    disabled
-                                    className="input-disabled"
-                                    title="Email cannot be changed without OTP verification"
-                                />
-                            </div>
+                            )}
 
-                            {/* Bio */}
-                            <div className="form-group">
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <label>Channel Bio</label>
-                                    <span style={{ fontSize: '0.75rem', color: '#777' }}>
-                                        {editBio.length}/200
-                                    </span>
-                                </div>
-                                <textarea
-                                    rows={3}
-                                    value={editBio}
-                                    onChange={e => setEditBio(e.target.value)}
-                                    placeholder="Tell viewers about yourself and what you stream..."
-                                    maxLength={200}
-                                    className="modal-textarea"
-                                />
-                            </div>
+                            {/* ── TAB 2: BANNER THEME (with Live Preview) ── */}
+                            {modalTab === 'banner' && (
+                                <div className="modal-tab-content">
+                                    <div className="banner-preview-box-label">
+                                        <span>Live Channel Banner Preview</span>
+                                        <span className="banner-active-pill" style={{ color: BANNER_THEMES[editBannerTheme]?.accent || '#a855f7' }}>
+                                            {BANNER_THEMES[editBannerTheme]?.name || 'Purple Nebula'}
+                                        </span>
+                                    </div>
 
-                            {/* Gender & DOB Row */}
-                            <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                                <div className="form-group">
-                                    <label>Gender</label>
-                                    <select
-                                        value={editGender}
-                                        onChange={e => setEditGender(e.target.value)}
-                                        className="modal-select"
+                                    {/* Mini Live Banner Preview */}
+                                    <div
+                                        className="banner-mini-preview"
+                                        style={{ background: BANNER_THEMES[editBannerTheme]?.gradient || BANNER_THEMES['purple-nebula'].gradient }}
                                     >
-                                        <option value="male">Male</option>
-                                        <option value="female">Female</option>
-                                        <option value="others">Others / Prefer not to say</option>
-                                    </select>
-                                </div>
+                                        <div className="banner-preview-overlay" />
+                                        <div className="banner-preview-content">
+                                            <div className="banner-preview-avatar">
+                                                {(editUsername || user?.username || 'U').charAt(0).toUpperCase()}
+                                            </div>
+                                            <div>
+                                                <span className="banner-preview-name">{editName || user?.name || 'Creator Name'}</span>
+                                                <span className="banner-preview-handle">@{editUsername || user?.username || 'username'}</span>
+                                            </div>
+                                        </div>
+                                        <div className="banner-preview-watermark">
+                                            {editUsername || user?.username || 'STREAMVAULT'}
+                                        </div>
+                                    </div>
 
-                                <div className="form-group">
-                                    <label>Date of Birth</label>
-                                    <input
-                                        type="date"
-                                        value={editDob}
-                                        onChange={e => setEditDob(e.target.value)}
-                                        className="modal-date-input"
-                                    />
+                                    {/* Preset Swatches Grid */}
+                                    <div className="theme-swatches-section">
+                                        <label className="theme-grid-label">Select Banner Theme</label>
+                                        <div className="theme-swatches-grid">
+                                            {Object.values(BANNER_THEMES).map((theme) => {
+                                                const isSelected = editBannerTheme === theme.id
+                                                return (
+                                                    <button
+                                                        key={theme.id}
+                                                        type="button"
+                                                        className={`theme-swatch-card ${isSelected ? 'selected' : ''}`}
+                                                        onClick={() => setEditBannerTheme(theme.id)}
+                                                        style={{
+                                                            '--theme-accent': theme.accent
+                                                        }}
+                                                    >
+                                                        <div
+                                                            className="swatch-gradient-bar"
+                                                            style={{ background: theme.gradient }}
+                                                        />
+                                                        <div className="swatch-card-info">
+                                                            <span className="swatch-name">{theme.name}</span>
+                                                            {isSelected && (
+                                                                <span className="swatch-check">
+                                                                    <Check size={14} />
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
+                            )}
+
+                            {/* ── TAB 3: SOCIAL LINKS ── */}
+                            {modalTab === 'social' && (
+                                <div className="modal-tab-content">
+                                    <p className="social-tab-intro">
+                                        Add your social handles or profiles. Active links will display as clickable badges on your public channel header and About section.
+                                    </p>
+
+                                    {/* Twitter / X */}
+                                    <div className="form-group social-input-group">
+                                        <label>
+                                            <span className="social-label-icon twitter-color"><TwitterIcon size={15} /></span>
+                                            Twitter / X
+                                        </label>
+                                        <div className="input-with-icon">
+                                            <span className="input-prefix">x.com/</span>
+                                            <input
+                                                type="text"
+                                                value={editSocialTwitter}
+                                                onChange={e => setEditSocialTwitter(e.target.value)}
+                                                placeholder="handle or profile link"
+                                                maxLength={100}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Discord */}
+                                    <div className="form-group social-input-group">
+                                        <label>
+                                            <span className="social-label-icon discord-color"><DiscordIcon size={15} /></span>
+                                            Discord Community
+                                        </label>
+                                        <div className="input-with-icon">
+                                            <span className="input-prefix">discord.gg/</span>
+                                            <input
+                                                type="text"
+                                                value={editSocialDiscord}
+                                                onChange={e => setEditSocialDiscord(e.target.value)}
+                                                placeholder="invite code or server invite"
+                                                maxLength={100}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* YouTube */}
+                                    <div className="form-group social-input-group">
+                                        <label>
+                                            <span className="social-label-icon youtube-color"><YoutubeIcon size={15} /></span>
+                                            YouTube Channel
+                                        </label>
+                                        <div className="input-with-icon">
+                                            <span className="input-prefix">youtube.com/@</span>
+                                            <input
+                                                type="text"
+                                                value={editSocialYoutube}
+                                                onChange={e => setEditSocialYoutube(e.target.value)}
+                                                placeholder="channel handle or full URL"
+                                                maxLength={120}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Instagram */}
+                                    <div className="form-group social-input-group">
+                                        <label>
+                                            <span className="social-label-icon instagram-color"><InstagramIcon size={15} /></span>
+                                            Instagram
+                                        </label>
+                                        <div className="input-with-icon">
+                                            <span className="input-prefix">instagram.com/</span>
+                                            <input
+                                                type="text"
+                                                value={editSocialInstagram}
+                                                onChange={e => setEditSocialInstagram(e.target.value)}
+                                                placeholder="username or profile link"
+                                                maxLength={100}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
 
                             {/* Action Buttons */}
                             <div className="modal-actions">
