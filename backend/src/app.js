@@ -7,6 +7,7 @@ const authRouter = require('./routes/auth.routes')
 const streamRoutes = require('./routes/stream.routes')
 const userRoutes = require('./routes/user.routes')
 const commentRoutes = require('./routes/comment.routes')
+const notificationRoutes = require('./routes/notification.routes')
 const errorHandler = require('./middlewares/errorhandler')
 
 
@@ -37,6 +38,7 @@ app.use('/api/v1/auth', authRouter)
 app.use('/api/v1/streams', streamRoutes)
 app.use('/api/v1/users', userRoutes)
 app.use('/api/v1/comments', commentRoutes)
+app.use('/api/v1/notifications', notificationRoutes)
 app.use(errorHandler)
 
 

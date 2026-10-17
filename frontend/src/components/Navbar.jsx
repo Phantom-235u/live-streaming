@@ -9,34 +9,20 @@
 // ─────────────────────────────────────────────────────────────────
 
 import { Link, useNavigate } from 'react-router-dom'
-// Link      → <a> tag ka React version (page reload nahi karta)
-// useNavigate → programmatic navigation ke liye (button click pe redirect)
-
-import { Radio, LogOut } from 'lucide-react'
-// lucide-react → icon library, SVG icons provide karta hai
-
+import { Radio } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-// user aur logout function lenge
-
 import UserDropdownMenu from './UserDropdownMenu'
+import NotificationDropdown from './NotificationDropdown'
+import NavbarSearch from './NavbarSearch'
 
 function Navbar() {
-    const { user, logout } = useAuth()
-    // user = null        → logged out hai
-    // user = { username, ... } → logged in hai
-
+    const { user } = useAuth()
     const navigate = useNavigate()
-    // navigate('/login') → programmatically kisi route pe jaane ke liye
-
-    async function handleLogout() {
-        await logout()      // AuthContext ka logout: localStorage clear + state null
-        navigate('/login')  // Logout ke baad login page pe bhejo
-    }
 
     return (
         <nav className="navbar">
             {/* Brand Name — click karne pe / pe jaata hai (HomePage) */}
-            <div className="navbar-logo">StreamVault</div>
+            <div className="navbar-logo" onClick={() => navigate('/')} style={{ cursor: 'pointer' }}>StreamVault</div>
 
             {/* Center Navigation Links */}
             <div className="navbar-links">
@@ -47,6 +33,9 @@ function Navbar() {
                 <Link to="/following" className="nav-link">Following</Link>
             </div>
 
+            {/* Global Navbar Instant Search Bar */}
+            <NavbarSearch />
+
             {/* Right Side Actions — user ke status pe depend karta hai */}
             <div className="navbar-actions">
                 {user ? (
@@ -56,6 +45,9 @@ function Navbar() {
                         <Link to="/go-live" className="btn-golive">
                             <Radio size={14} /> Go Live
                         </Link>
+
+                        {/* Real-time Notification Center */}
+                        <NotificationDropdown />
 
                         {/* Twitch-style User Profile Dropdown Menu */}
                         <UserDropdownMenu />

@@ -133,6 +133,7 @@ function VideosPage() {
                                     <Link 
                                         key={stream._id} 
                                         to={`/video/${stream._id}`} 
+                                        state={{ from: 'videos', fromLabel: 'Videos' }}
                                         className="stream-card" 
                                         style={{ textDecoration: 'none' }}
                                     >

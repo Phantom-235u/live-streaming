@@ -13,7 +13,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 import { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
     Users, Video, Film, Eye, Key, Clock,
     Radio, Pencil, Calendar, Copy, Check,
@@ -22,6 +22,7 @@ import {
     Tv, Globe, ExternalLink, Sparkles, User as UserIcon
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import BroadcastStudioModal from '../components/BroadcastStudioModal'
 import {
     BANNER_THEMES,
     TwitterIcon,
@@ -43,6 +44,8 @@ function formatDuration(ms) {
 
 function DashboardPage() {
     const { user, updateUser } = useAuth()
+    const navigate = useNavigate()
+    const [showStudio, setShowStudio] = useState(false)
     // user → logged in user ka full object (name, username, email, streamKey, etc.)
 
     // ── State ──────────────────────────────────────────────────────────
@@ -346,6 +349,9 @@ function DashboardPage() {
 
                     {/* Quick Actions */}
                     <div className="dash-quick-actions">
+                        <button className="btn-secondary dash-btn btn-studio-accent" onClick={() => setShowStudio(true)}>
+                            <Sparkles size={15} color="#c084fc" /> In-Browser Studio
+                        </button>
                         <Link to="/go-live" className="btn-primary dash-btn">
                             <Radio size={15} /> Go Live
                         </Link>
@@ -842,6 +848,18 @@ function DashboardPage() {
                         </form>
                     </div>
                 </div>
+            )}
+
+            {/* ═══ IN-BROWSER BROADCAST STUDIO MODAL ═══ */}
+            {showStudio && (
+                <BroadcastStudioModal
+                    isOpen={showStudio}
+                    onClose={() => setShowStudio(false)}
+                    onStreamStarted={(id) => {
+                        setShowStudio(false)
+                        navigate(`/stream/${id}`)
+                    }}
+                />
             )}
         </div>
     )

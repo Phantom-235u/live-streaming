@@ -12,7 +12,7 @@
 
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Radio, Calendar, AlertTriangle, Clock, Layers } from 'lucide-react'
+import { Radio, Calendar, AlertTriangle, Clock, Layers, Sparkles, Monitor, Copy, Check, Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 
 const CATEGORIES = [
@@ -25,11 +25,15 @@ const CATEGORIES = [
 ]
 
 function GoLivePage() {
-    const [mode, setMode] = useState('now')             // 'now' ya 'schedule'
-    const [title, setTitle] = useState('')               // Stream ka title
+    const [mode, setMode] = useState('now')                         // 'now' ya 'schedule'
+    const [broadcastMethod, setBroadcastMethod] = useState('web')   // 'web' (In-Browser Studio) ya 'obs' (Streaming Software)
+    const [createdStreamId, setCreatedStreamId] = useState(null)
+    const [showKey, setShowKey] = useState(false)
+    const [keyCopied, setKeyCopied] = useState(false)
+    const [title, setTitle] = useState('')                          // Stream ka title
     const [category, setCategory] = useState('Just Chatting')
-    const [description, setDescription] = useState('')   // Optional description
-    const [scheduledAt, setScheduledAt] = useState('')   // Future date & time
+    const [description, setDescription] = useState('')              // Optional description
+    const [scheduledAt, setScheduledAt] = useState('')              // Future date & time
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState('')
     const navigate = useNavigate()
@@ -87,9 +91,16 @@ function GoLivePage() {
                 return
             }
 
-            // ✅ Stream ban gayi / schedule ho gayi!
-            // StreamPage pe redirect karo taaki streamer waiting room / OBS settings dekh sake
-            navigate(`/stream/${data.data._id}`, { replace: true })
+            const streamId = data.data._id
+            setCreatedStreamId(streamId)
+
+            if (broadcastMethod === 'web') {
+                // Navigate immediately to the stream page with startWebcam=true!
+                navigate(`/stream/${streamId}?startWebcam=true`, { replace: true })
+            } else {
+                // OBS mode: navigate to stream page where OBS connection is handled
+                navigate(`/stream/${streamId}`, { replace: true })
+            }
 
         } catch (err) {
             setError('Unable to connect to server.')
@@ -209,28 +220,120 @@ function GoLivePage() {
                         />
                     </div>
 
-                    {/* Stream Key Reminder */}
-                    <div className="stream-key-reminder">
-                        <p><strong>OBS Stream Key:</strong> Use this in your broadcast software</p>
-                        <code>{user?.streamKey || '••••••••••••'}</code>
+                    {/* ── Live Streaming Tool / Method Selection ── */}
+                    <div className="form-group">
+                        <label className="method-label-title">Choose How You Want to Stream Live</label>
+                        <div className="broadcast-method-grid">
+                            {/* Option 1: In-Browser Live Studio */}
+                            <div
+                                className={`broadcast-method-card ${broadcastMethod === 'web' ? 'active active-web' : ''}`}
+                                onClick={() => setBroadcastMethod('web')}
+                            >
+                                <div className="method-radio-indicator">
+                                    <span className="radio-dot"></span>
+                                </div>
+                                <div className="method-card-content">
+                                    <div className="method-card-title-row">
+                                        <Sparkles size={18} color="#a855f7" />
+                                        <strong>In-Browser Live Studio</strong>
+                                        <span className="method-pill-badge badge-web">Direct WebCam</span>
+                                    </div>
+                                    <p>Go live right from this browser tab using your WebCam, Mic & Screen Share. No software install needed.</p>
+                                </div>
+                            </div>
+
+                            {/* Option 2: External Software (OBS, Streamlabs, etc.) */}
+                            <div
+                                className={`broadcast-method-card ${broadcastMethod === 'obs' ? 'active active-obs' : ''}`}
+                                onClick={() => setBroadcastMethod('obs')}
+                            >
+                                <div className="method-radio-indicator">
+                                    <span className="radio-dot"></span>
+                                </div>
+                                <div className="method-card-content">
+                                    <div className="method-card-title-row">
+                                        <Monitor size={18} color="#3b82f6" />
+                                        <strong>Streaming Software (OBS, Streamlabs, vMix)</strong>
+                                        <span className="method-pill-badge badge-obs">RTMP Pro</span>
+                                    </div>
+                                    <p>Broadcast high-performance streams using OBS Studio or external software with your stream key.</p>
+                                </div>
+                            </div>
+                        </div>
                     </div>
+
+                    {/* Method Specific Details Box */}
+                    {broadcastMethod === 'obs' ? (
+                        <div className="stream-key-reminder animated-fadeIn">
+                            <div className="obs-meta-header">
+                                <strong>📡 OBS / Streaming Software Settings</strong>
+                                <span className="obs-meta-subtitle">Enter these into OBS Studio → Settings → Stream</span>
+                            </div>
+
+                            <div className="obs-meta-grid">
+                                <div className="obs-meta-field">
+                                    <span className="obs-meta-label">Server / RTMP URL:</span>
+                                    <code>rtmp://localhost/live</code>
+                                </div>
+
+                                <div className="obs-meta-field">
+                                    <span className="obs-meta-label">Stream Key:</span>
+                                    <div className="obs-key-input-row">
+                                        <code>{showKey ? (user?.streamKey || '—') : '••••••••••••••••••••'}</code>
+                                        <button
+                                            type="button"
+                                            className="btn-key-action"
+                                            onClick={() => setShowKey(!showKey)}
+                                        >
+                                            {showKey ? <EyeOff size={13} /> : <Eye size={13} />}
+                                            <span>{showKey ? 'Hide' : 'Show'}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`btn-key-action ${keyCopied ? 'btn-copied' : ''}`}
+                                            onClick={() => {
+                                                if (user?.streamKey) {
+                                                    navigator.clipboard.writeText(user.streamKey)
+                                                    setKeyCopied(true)
+                                                    setTimeout(() => setKeyCopied(false), 2000)
+                                                }
+                                            }}
+                                        >
+                                            {keyCopied ? <Check size={13} color="#4ade80" /> : <Copy size={13} />}
+                                            <span>{keyCopied ? 'Copied' : 'Copy'}</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="web-method-info-box animated-fadeIn">
+                            <Sparkles size={18} color="#a855f7" />
+                            <div className="web-info-text">
+                                <strong>Instant Browser Live Streaming</strong>
+                                <p>Clicking below will create your stream and open the Live Studio with your camera and microphone ready to stream.</p>
+                            </div>
+                        </div>
+                    )}
 
                     {/* Submit Button */}
                     <button
                         type="submit"
-                        className={`btn-golive-submit ${mode === 'schedule' ? 'btn-schedule-submit' : ''}`}
+                        className={`btn-golive-submit ${broadcastMethod === 'web' ? 'btn-web-submit' : mode === 'schedule' ? 'btn-schedule-submit' : ''}`}
                         disabled={loading || !title.trim() || (mode === 'schedule' && !scheduledAt)}
                     >
                         {loading ? (
                             <span className="btn-loading">
-                                <span className="spinner"></span> {mode === 'schedule' ? 'Scheduling...' : 'Starting...'}
+                                <span className="spinner"></span> {mode === 'schedule' ? 'Scheduling...' : 'Setting up stream...'}
                             </span>
                         ) : (
                             <>
-                                {mode === 'schedule' ? (
-                                    <><Calendar size={16} /> Schedule Broadcast</>
+                                {broadcastMethod === 'web' ? (
+                                    <><Sparkles size={17} /> {mode === 'schedule' ? 'Schedule Live Stream' : 'Go Live Now'}</>
+                                ) : mode === 'schedule' ? (
+                                    <><Calendar size={17} /> Schedule Stream for OBS</>
                                 ) : (
-                                    <><Radio size={16} /> Go Live Now</>
+                                    <><Radio size={17} /> Go Live via OBS Studio</>
                                 )}
                             </>
                         )}

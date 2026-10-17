@@ -45,7 +45,11 @@ const streamSchema = new mongoose.Schema({
         type: String
     },
     recording: [{ quality: String, url: String }],
-    category: String
+    category: String,
+    superChatTotal: {
+        type: Number,
+        default: 0
+    }
 }, { timestamps: true })
 
 module.exports = mongoose.model('Stream', streamSchema)

@@ -5,6 +5,7 @@ const path = require('path')
 const fs = require('fs')
 const { spawn } = require('child_process')
 const { streamQueue } = require('../queues/streamQueue')
+const { sendLiveStreamNotification } = require('../utils/notificationService')
 
 // HLS files yahan save honge
 const hlsPath = path.join(__dirname, '../../public/hls')
@@ -338,22 +339,56 @@ nms.on('prePublish', async (session) => {
         console.log('[RTMP] User found:', user.username)
 
         // Step 2: DB mein stream live karo
-        const updatedStream = await Stream.findOneAndUpdate(
+        let newlyStarted = false
+        let updatedStream = await Stream.findOneAndUpdate(
             { streamer: user._id, status: 'scheduled' },
             { status: 'live', startedAt: new Date() },
             { sort: { createdAt: -1 }, new: true }
         )
 
-        if (!updatedStream) {
-            console.log('[RTMP] Warning: No scheduled stream found in DB')
+        if (updatedStream) {
+            newlyStarted = true
         } else {
-            console.log('[RTMP] Stream live:', user.username, '| id:', updatedStream._id)
+            // Check if there is ALREADY an active 'live' stream for this streamer (e.g. started via in-browser studio)
+            updatedStream = await Stream.findOne({
+                streamer: user._id,
+                status: 'live'
+            }).sort({ createdAt: -1 })
+
+            if (updatedStream) {
+                console.log('[RTMP] Attached to existing live stream record:', updatedStream.title, '| id:', updatedStream._id)
+            }
+        }
+
+        if (!updatedStream) {
+            console.log('[RTMP] No scheduled or live stream found — creating new live stream record')
+            updatedStream = await Stream.create({
+                title: `${user.name || user.username}'s Live Stream`,
+                streamer: user._id,
+                category: 'Just Chatting',
+                status: 'live',
+                startedAt: new Date()
+            })
+            newlyStarted = true
+        }
+
+        console.log('[RTMP] Stream live:', user.username, '| id:', updatedStream._id)
             
+        // Only enqueue BullMQ and notify followers once per stream start
+        if (newlyStarted) {
             // 📨 BULLMQ: Send job to queue
             streamQueue.add('stream.started', {
                 streamId: updatedStream._id.toString(),
                 streamerId: user._id.toString(),
                 streamerUsername: user.username
+            })
+
+            // 🔔 Real-time Live Notifications to all followers
+            sendLiveStreamNotification({
+                streamerId: user._id,
+                streamId: updatedStream._id,
+                streamTitle: updatedStream.title,
+                category: updatedStream.category
             })
         }
 

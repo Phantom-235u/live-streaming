@@ -1,11 +1,13 @@
 const mongoose = require('mongoose')
 const Stream = require('../models/stream.model')
+const User = require('../models/user.model')
 const ApiError = require('../utils/ApiError')
 const ApiResponse = require('../utils/ApiResponse')
 const nms = require('../config/mediaServer')
 const redisClient = require('../config/redis')  // Redis se live viewer count fetch karne ke liye
 const fs = require('fs')
 const path = require('path')
+const { getIO, stopWebcamStreamByStreamId } = require('../socket/socket')
 
 
 
@@ -169,6 +171,23 @@ async function endStream(req, res, next) {
                 // NMS error se API fail nahi hogi — log karke aage badho
                 console.warn('[endStream] forceDisconnectOBS error (non-fatal):', nmsErr.message)
             }
+
+            // In-browser webcam FFmpeg relay process band karo agar active hai
+            try {
+                if (typeof stopWebcamStreamByStreamId === 'function') {
+                    stopWebcamStreamByStreamId(streamId)
+                }
+            } catch (wErr) {
+                console.warn('[endStream] stopWebcamStreamByStreamId error:', wErr.message)
+            }
+
+            // Socket.io se sabhi open tabs/viewers ko notify karo
+            try {
+                const io = typeof getIO === 'function' ? getIO() : null
+                if (io) {
+                    io.to(streamId).emit('stream-ended', { streamId })
+                }
+            } catch (sErr) {}
 
             // Cleanup pinned announcement in Redis
             try {
@@ -393,6 +412,65 @@ async function getStreamLikeStatus(req, res, next) {
     }
 }
 
+// ── GLOBAL SEARCH CONTROLLER ─────────────────────────────────────────
+async function globalSearch(req, res, next) {
+    try {
+        const query = (req.query.q || '').trim()
+        if (!query) {
+            return res.status(200).json(new ApiResponse(200, { streams: [], channels: [], videos: [] }, "Empty query"))
+        }
+
+        const regex = new RegExp(query, 'i')
+
+        // 1. Search Live/Scheduled Streams
+        const streams = await Stream.find({
+            status: { $in: ['live', 'scheduled'] },
+            $or: [{ title: regex }, { category: regex }, { description: regex }]
+        })
+        .populate('streamer', 'name username')
+        .limit(6)
+        .lean()
+
+        // Sync live viewers from Redis
+        for (let s of streams) {
+            if (s.status === 'live') {
+                const liveCount = await redisClient.get(`stream:${s._id}:viewers`)
+                if (liveCount !== null) {
+                    s.viewers = Math.max(0, parseInt(liveCount) || 0)
+                }
+            }
+        }
+
+        // 2. Search Channels
+        const channels = await User.find({
+            $or: [{ username: regex }, { name: regex }]
+        })
+        .select('name username bio followers')
+        .limit(5)
+        .lean()
+
+        // 3. Search Ended Streams / VODs
+        const videos = await Stream.find({
+            status: 'ended',
+            $or: [{ title: regex }, { category: regex }]
+        })
+        .populate('streamer', 'name username')
+        .limit(5)
+        .lean()
+
+        return res.status(200).json(new ApiResponse(200, {
+            streams,
+            channels: channels.map(c => ({
+                ...c,
+                followersCount: c.followers?.length || 0
+            })),
+            videos
+        }, "Search results fetched successfully"))
+    } catch (err) {
+        return next(err)
+    }
+}
+
 module.exports = {
     createStream,
     getAllStreams,
@@ -401,5 +479,6 @@ module.exports = {
     getStreamAnalytics,
     toggleLikeStream,
     toggleDislikeStream,
-    getStreamLikeStatus
+    getStreamLikeStatus,
+    globalSearch
 }

@@ -10,7 +10,8 @@ const {
     getStreamAnalytics,
     toggleLikeStream,
     toggleDislikeStream,
-    getStreamLikeStatus
+    getStreamLikeStatus,
+    globalSearch
 } = require('../controllers/stream.controller');
 
 // Optional Auth: agar user logged in hai toh decoded user set karo
@@ -27,11 +28,12 @@ const optionalAuth = (req, res, next) => {
     next()
 }
 
+// ── Search & Analytics Routes (Must be defined BEFORE /:id) ─────────
+router.get('/search', globalSearch)
+router.get('/analytics', protect, getStreamAnalytics)
+
 router.post('/', protect, createStream)
 router.get('/', getAllStreams)
-
-// ⚠️ Note: /analytics must be defined BEFORE /:id taaki Express isko ID parameter na samjhe
-router.get('/analytics', protect, getStreamAnalytics)
 
 // ── Reaction (Like & Dislike) Routes ───────────────────────────────
 router.post('/:id/like', protect, toggleLikeStream)

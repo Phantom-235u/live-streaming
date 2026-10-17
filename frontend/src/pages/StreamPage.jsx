@@ -18,11 +18,11 @@ import { useState, useEffect, useRef } from 'react'
 // useEffect → side effects ke liye (API calls, socket connect, event listeners)
 // useRef    → DOM elements ya mutable values store karne ke liye (re-render nahi karta)
 
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link, useSearchParams, useLocation } from 'react-router-dom'
 // useParams → URL se :id nikalta hai
 // Example: URL = /stream/64abc123 → const { id } = useParams() → id = "64abc123"
 
-import { Eye, Users, Shield, Heart, ThumbsUp, ThumbsDown, Share2, Check, Send, Smile, Play, Pause, VolumeX, Volume2, Maximize, ArrowLeft, Calendar, Bell, BellRing, Tv, PanelRightClose, PanelRightOpen, Pin, PinOff, X, Settings, PictureInPicture2 } from 'lucide-react'
+import { Eye, Users, Shield, Heart, ThumbsUp, ThumbsDown, Share2, Check, Send, Smile, Play, Pause, VolumeX, Volume2, Maximize, ArrowLeft, Calendar, Bell, BellRing, Tv, PanelRightClose, PanelRightOpen, Pin, X, Settings, PictureInPicture2, Trash2, Clock, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { io } from 'socket.io-client'
 // io → Socket.io client function — server se connect karne ke liye
 
@@ -31,6 +31,9 @@ import EmojiPicker from 'emoji-picker-react'
 
 import { useAuth } from '../context/AuthContext'
 import { usePlayer } from '../context/PlayerContext'
+import InPageBroadcaster from '../components/InPageBroadcaster'
+import SuperChatModal from '../components/SuperChatModal'
+import confetti from 'canvas-confetti'
 
 // ─────────────────────────────────────────────────────────────────
 // Helper: Username se consistent color generate karo
@@ -51,6 +54,9 @@ function StreamPage() {
     const navigate = useNavigate()      // Navigate karne ke liye
     const { user } = useAuth()          // Logged in user (ya null)
     const { openMiniplayer, closeMiniplayer } = usePlayer()
+    const location = useLocation()
+    const fromSource = location.state?.from
+    const fromLabel = location.state?.fromLabel || (fromSource === 'browse' ? 'Browse' : fromSource === 'videos' ? 'Videos' : 'Home')
 
     // ── State variables ───────────────────────────────────────────────
     const [stream, setStream] = useState(null)       // Stream ka data (title, status, etc.)
@@ -68,8 +74,67 @@ function StreamPage() {
     const [isMuted, setIsMuted] = useState(true)
     const [showControls, setShowControls] = useState(true)
     const controlsTimerRef = useRef(null)
-    const [showEndConfirm, setShowEndConfirm] = useState(false) // Popup state
+    const [showEndConfirm, setShowEndConfirm] = useState(false) // In-app confirmation modal
     const [isEnding, setIsEnding] = useState(false) // API call state rokne ke liye
+    const [isPip, setIsPip] = useState(false) // PiP status
+    const [searchParams] = useSearchParams()
+    const [isBroadcastingWebcam, setIsBroadcastingWebcam] = useState(
+        () => searchParams.get('startWebcam') === 'true' || searchParams.get('broadcast') === 'web'
+    )
+
+    // Super Chat State
+    const [showSuperChatModal, setShowSuperChatModal] = useState(false)
+    const [activePinnedSuperChat, setActivePinnedSuperChat] = useState(null)
+    const [superChatCountdown, setSuperChatCountdown] = useState(0)
+    const superChatTimerRef = useRef(null)
+
+    function playSuperChatChime() {
+        try {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)()
+            const osc = audioCtx.createOscillator()
+            const gain = audioCtx.createGain()
+            osc.type = 'triangle'
+            osc.frequency.setValueAtTime(587.33, audioCtx.currentTime)
+            osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.12)
+            osc.frequency.setValueAtTime(1174.66, audioCtx.currentTime + 0.24)
+            gain.gain.setValueAtTime(0.18, audioCtx.currentTime)
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6)
+            osc.connect(gain)
+            gain.connect(audioCtx.destination)
+            osc.start()
+            osc.stop(audioCtx.currentTime + 0.6)
+        } catch (e) {}
+    }
+
+    function triggerPinnedSuperChat(sc) {
+        setActivePinnedSuperChat(sc)
+        setSuperChatCountdown(sc.durationSeconds || 60)
+
+        if (superChatTimerRef.current) clearInterval(superChatTimerRef.current)
+        superChatTimerRef.current = setInterval(() => {
+            setSuperChatCountdown((prev) => {
+                if (prev <= 1) {
+                    clearInterval(superChatTimerRef.current)
+                    setActivePinnedSuperChat(null)
+                    return 0
+                }
+                return prev - 1
+            })
+        }, 1000)
+    }
+
+    function handleSendSuperChat(scData) {
+        if (!socketRef.current || !id) return
+        socketRef.current.emit('super-chat', {
+            streamId: id,
+            ...scData
+        })
+    }
+
+    // Helper values
+    const streamerUsername = stream?.streamer?.username || 'Unknown'
+    const streamerName = stream?.streamer?.name || streamerUsername
+    const avatarColor = getRandomColor(streamerUsername)
 
     // Refs for safe background unmount transfer to floating miniplayer
     const isPlayingRef = useRef(isPlaying)
@@ -204,6 +269,62 @@ function StreamPage() {
         if (!socketRef.current) return
         socketRef.current.emit('unpin-message', { streamId: id })
     }
+
+    // ── Chat Moderation States & Handlers ─────────────────────────────
+    const [slowModeSeconds, setSlowModeSeconds] = useState(0)
+    const [slowModeCooldown, setSlowModeCooldown] = useState(0)
+    const [isTimedOut, setIsTimedOut] = useState(false)
+    const [timeoutSecondsRemaining, setTimeoutSecondsRemaining] = useState(0)
+    const [showModMenu, setShowModMenu] = useState(false)
+    const modMenuRef = useRef(null)
+
+    function handleClearChat() {
+        if (!socketRef.current || !id) return
+        socketRef.current.emit('clear-chat', {
+            streamId: id,
+            username: user?.username || streamerUsername
+        })
+        setShowModMenu(false)
+    }
+
+    function handleSetSlowMode(seconds) {
+        if (!socketRef.current || !id) return
+        socketRef.current.emit('slow-mode-change', {
+            streamId: id,
+            seconds
+        })
+        setShowModMenu(false)
+    }
+
+    function handleDeleteMessage(messageId) {
+        if (!socketRef.current || !id || !messageId) return
+        socketRef.current.emit('delete-message', {
+            streamId: id,
+            messageId
+        })
+    }
+
+    function handleTimeoutUser(targetUsername) {
+        if (!socketRef.current || !id || !targetUsername) return
+        socketRef.current.emit('timeout-user', {
+            streamId: id,
+            username: targetUsername,
+            durationSeconds: 60
+        })
+    }
+
+    // Click outside moderation menu
+    useEffect(() => {
+        function handleClickOutsideMod(e) {
+            if (modMenuRef.current && !modMenuRef.current.contains(e.target)) {
+                setShowModMenu(false)
+            }
+        }
+        if (showModMenu) {
+            document.addEventListener('mousedown', handleClickOutsideMod)
+        }
+        return () => document.removeEventListener('mousedown', handleClickOutsideMod)
+    }, [showModMenu])
 
     // ── Video Quality & Settings States ───────────────────────────────
     const [qualityLevels, setQualityLevels] = useState([])
@@ -420,6 +541,7 @@ function StreamPage() {
 
                             // ── Stream 'ended' detect hua → TURANT HLS destroy karo ─────────
                             if (data.data.status === 'ended') {
+                                setIsBroadcastingWebcam(false)
                                 // HLS instance directly destroy karo — ref se access
                                 if (hlsRef.current) {
                                     console.log('[Polling] Destroying HLS instance immediately')
@@ -487,10 +609,87 @@ function StreamPage() {
             setPinnedMessage(data)
         })
 
+        // Chat Moderation listeners
+        socket.on('slow-mode-updated', ({ seconds }) => {
+            setSlowModeSeconds(seconds || 0)
+        })
+
+        socket.on('chat-cleared', ({ clearedBy }) => {
+            setMessages([{
+                id: 'sys-' + Date.now(),
+                system: true,
+                message: `🧹 Chat was cleared by ${clearedBy}.`,
+                timestamp: new Date().toISOString()
+            }])
+        })
+
+        socket.on('message-deleted', ({ messageId }) => {
+            setMessages(prev => prev.filter(m => m.id !== messageId))
+        })
+
+        socket.on('user-timed-out', ({ username, durationSeconds }) => {
+            if (user?.username && user.username.toLowerCase() === username.toLowerCase()) {
+                setIsTimedOut(true)
+                setTimeoutSecondsRemaining(durationSeconds)
+                const timer = setInterval(() => {
+                    setTimeoutSecondsRemaining(prev => {
+                        if (prev <= 1) {
+                            clearInterval(timer)
+                            setIsTimedOut(false)
+                            return 0
+                        }
+                        return prev - 1
+                    })
+                }, 1000)
+            }
+        })
+
+        // Super Chat listeners
+        socket.on('super-chat-received', (sc) => {
+            // 1. Confetti burst!
+            confetti({
+                particleCount: 85,
+                spread: 75,
+                origin: { y: 0.6 }
+            })
+
+            // 2. Audio chime!
+            playSuperChatChime()
+
+            // 3. Append to messages list
+            setMessages(prev => [...prev, { ...sc, isSuperChat: true }])
+
+            // 4. Pin at top banner with countdown
+            triggerPinnedSuperChat(sc)
+        })
+
+        socket.on('super-chat-active', (sc) => {
+            if (sc) {
+                triggerPinnedSuperChat(sc)
+            }
+        })
+
+        // Stream ended by owner (instant sync across all tabs/viewers)
+        socket.on('stream-ended', () => {
+            console.log('[Socket] stream-ended event received')
+            if (hlsRef.current) {
+                hlsRef.current.destroy()
+                hlsRef.current = null
+            }
+            if (videoRef.current) {
+                videoRef.current.pause()
+                videoRef.current.removeAttribute('src')
+                videoRef.current.load()
+            }
+            setStream(prev => ({ ...prev, status: 'ended' }))
+            setIsBroadcastingWebcam(false)
+        })
+
         // Cleanup function — React yeh run karta hai jab:
         //   1. Component unmount ho (page se chale jaao)
         //   2. id dependency change ho
         return () => {
+            if (superChatTimerRef.current) clearInterval(superChatTimerRef.current)
             socket.emit('leave-stream', { streamId: id }) // Server ko batao ki ja rahe hain
             socket.disconnect()                            // Connection tod do
         }
@@ -506,21 +705,32 @@ function StreamPage() {
     // ── 4. Message send karo ──────────────────────────────────────────
     function sendMessage(e) {
         e.preventDefault()
-        // e.preventDefault() → form submit ka default behavior rokta hai (page reload)
-
+        if (isTimedOut) return
+        if (!isOwner && slowModeCooldown > 0) return
         if (!chatInput.trim() || !socketRef.current) return
-        // .trim() → spaces-only message nahi bhejna
-        // socketRef.current check → socket connected hai ya nahi
 
-        // Server ko message bhejo — socket.js mein 'chat-message' event handle hoga
         socketRef.current.emit('chat-message', {
-            streamId: id,                       // Kaun sa room
-            message: chatInput,                 // Message text
-            username: user?.username || 'Guest' // Kaun bhej raha hai
+            streamId: id,
+            message: chatInput,
+            username: user?.username || 'Guest'
         })
 
-        setChatInput('')             // Input box saaf karo
-        setShowEmojiPicker(false)   // Emoji picker band karo
+        setChatInput('')
+        setShowEmojiPicker(false)
+
+        // Slow mode cooldown trigger for non-broadcasters
+        if (!isOwner && slowModeSeconds > 0) {
+            setSlowModeCooldown(slowModeSeconds)
+            const cdTimer = setInterval(() => {
+                setSlowModeCooldown(prev => {
+                    if (prev <= 1) {
+                        clearInterval(cdTimer)
+                        return 0
+                    }
+                    return prev - 1
+                })
+            }, 1000)
+        }
     }
 
     // ── 5. Emoji select karna ─────────────────────────────────────────
@@ -585,16 +795,20 @@ function StreamPage() {
             })
             if (res.ok) {
                 setShowEndConfirm(false)
-                // TURANT local state update karo taaki 'End Stream' button gayab ho jaye
-                // (Polling ka 5 second wait na karna pade)
+                // TURANT local state update karo taaki webcam stream aur player turant offline ho jaye
+                setIsBroadcastingWebcam(false)
                 setStream(prev => ({ ...prev, status: 'ended' }))
+                if (socketRef.current) {
+                    try {
+                        socketRef.current.emit('end-stream', { streamId: id })
+                    } catch (e) {}
+                }
             } else {
-                const errData = await res.json()
-                alert("Server returned error: " + (errData.message || JSON.stringify(errData)))
+                const errData = await res.json().catch(() => ({}))
+                console.error("Server returned error when ending stream:", errData)
             }
         } catch (err) {
             console.error("Failed to end stream:", err)
-            alert("Network error: " + err.message)
         } finally {
             setIsEnding(false)
         }
@@ -766,7 +980,8 @@ function StreamPage() {
             setShareToast(true)
             setTimeout(() => setShareToast(false), 2500)
         } catch {
-            alert("Stream Link: " + window.location.href)
+            setShareToast(true)
+            setTimeout(() => setShareToast(false), 2500)
         }
     }
 
@@ -890,14 +1105,6 @@ function StreamPage() {
         )
     }
 
-    // ── Helper values ─────────────────────────────────────────────────
-    const streamerUsername = stream.streamer?.username || 'Unknown'
-    // stream.streamer → populated object (backend mein .populate() se aata hai)
-    // ?.username → optional chaining — agar streamer null ho toh crash nahi
-
-    const streamerName = stream.streamer?.name || streamerUsername
-    const avatarColor = getRandomColor(streamerUsername)
-
     // ── Render ────────────────────────────────────────────────────────
     return (
         <div className={`stream-layout ${isTheaterMode ? 'theater-mode' : ''} ${isChatCollapsed ? 'chat-collapsed' : ''}`}>
@@ -922,10 +1129,17 @@ function StreamPage() {
                 <div style={{ marginBottom: '10px' }}>
                     <button 
                         className="btn-back-stream" 
-                        onClick={() => navigate('/')}
+                        onClick={() => {
+                            if (fromSource === 'browse') navigate('/browse')
+                            else if (fromSource === 'videos') navigate('/videos')
+                            else if (fromSource === 'home') navigate('/')
+                            else if (window.history.state && window.history.state.idx > 0) navigate(-1)
+                            else navigate('/')
+                        }}
+                        title={`Back to ${fromLabel}`}
                     >
                         <ArrowLeft size={16} />
-                        Back to Home
+                        Back to {fromLabel}
                     </button>
                 </div>
 
@@ -937,7 +1151,19 @@ function StreamPage() {
                     onMouseMove={handlePlayerMouseMove}
                     onMouseLeave={() => !showSettings && setShowControls(false)}
                 >
-                    {stream.status === 'live' ? (
+                    {isOwner && isBroadcastingWebcam && stream.status !== 'ended' ? (
+                        <InPageBroadcaster
+                            streamId={id}
+                            streamKey={user?.streamKey}
+                            streamTitle={stream.title}
+                            category={stream.category}
+                            onStreamEnded={() => {
+                                setIsBroadcastingWebcam(false)
+                                setStream(prev => ({ ...prev, status: 'ended' }))
+                            }}
+                            user={user}
+                        />
+                    ) : stream.status === 'live' ? (
                         <div className="custom-player-wrapper">
                             {/* HLS.js yahan <video> element se attach hoga */}
                             <video
@@ -1173,8 +1399,21 @@ function StreamPage() {
                                     {isOwner && (
                                         <div className="waiting-obs-credentials">
                                             <div className="obs-header">
-                                                <span>📡 Streamer Controls — Connect OBS Studio to Go Live</span>
+                                                <span>📡 Streamer Controls</span>
                                             </div>
+
+                                            <button
+                                                type="button"
+                                                className="btn-launch-browser-studio"
+                                                onClick={() => setIsBroadcastingWebcam(true)}
+                                            >
+                                                <Sparkles size={16} /> Start In-Browser Live Stream (WebCam / Screen)
+                                            </button>
+
+                                            <div className="waiting-obs-divider">
+                                                <span>— OR CONNECT VIA OBS STUDIO —</span>
+                                            </div>
+
                                             <div className="obs-credentials-row">
                                                 <div>
                                                     <span className="obs-label">RTMP URL:</span>
@@ -1257,7 +1496,13 @@ function StreamPage() {
                         </button>
                         
                         {isOwner && stream.status !== 'ended' ? (
-                            <button className="btn-end-stream" onClick={() => setShowEndConfirm(true)} style={{ marginLeft: '10px' }}>
+                            <button 
+                                className="btn-end-stream" 
+                                onClick={() => setShowEndConfirm(true)} 
+                                disabled={isEnding}
+                                style={{ marginLeft: '10px' }}
+                                title="End live stream"
+                            >
                                 ⏹ End Stream
                             </button>
                         ) : !isOwner && (
@@ -1303,13 +1548,60 @@ function StreamPage() {
 
                     <div className="chat-header-right">
                         {isOwner && (
-                            <button
-                                className={`btn-chat-pin-toggle ${showPinInput ? 'active' : ''}`}
-                                onClick={() => setShowPinInput(prev => !prev)}
-                                title={pinnedMessage ? "Change pinned announcement" : "Pin an announcement"}
-                            >
-                                <Pin size={16} />
-                            </button>
+                            <>
+                                {/* Chat Moderation Controls Menu */}
+                                <div className="chat-mod-wrapper" ref={modMenuRef}>
+                                    <button
+                                        className={`btn-chat-mod-toggle ${showModMenu ? 'active' : ''}`}
+                                        onClick={() => setShowModMenu(prev => !prev)}
+                                        title="Chat Moderation Controls"
+                                    >
+                                        <SlidersHorizontal size={15} />
+                                    </button>
+
+                                    {showModMenu && (
+                                        <div className="chat-mod-popup">
+                                            <div className="chat-mod-popup-header">
+                                                <span>Chat Moderation</span>
+                                            </div>
+
+                                            {/* Slow Mode Selector */}
+                                            <div className="chat-mod-section">
+                                                <span className="chat-mod-label">Slow Mode</span>
+                                                <div className="chat-mod-pills">
+                                                    {[0, 5, 10, 30].map(sec => (
+                                                        <button
+                                                            key={sec}
+                                                            type="button"
+                                                            className={`mod-pill ${slowModeSeconds === sec ? 'active' : ''}`}
+                                                            onClick={() => handleSetSlowMode(sec)}
+                                                        >
+                                                            {sec === 0 ? 'Off' : `${sec}s`}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            {/* Clear Chat Button */}
+                                            <button
+                                                type="button"
+                                                className="btn-chat-clear-all"
+                                                onClick={handleClearChat}
+                                            >
+                                                <Trash2 size={13} /> Clear Entire Chat
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <button
+                                    className={`btn-chat-pin-toggle ${showPinInput ? 'active' : ''}`}
+                                    onClick={() => setShowPinInput(prev => !prev)}
+                                    title={pinnedMessage ? "Change pinned announcement" : "Pin an announcement"}
+                                >
+                                    <Pin size={16} />
+                                </button>
+                            </>
                         )}
                         <Users size={18} color="#888" />
                     </div>
@@ -1382,6 +1674,24 @@ function StreamPage() {
                     </div>
                 )}
 
+                {/* Active Pinned Super Chat Banner */}
+                {activePinnedSuperChat && (
+                    <div className="chat-superchat-pinned-banner" style={{ borderBottomColor: activePinnedSuperChat.color }}>
+                        <div className="sc-pinned-left">
+                            <span className="sc-pinned-badge" style={{ background: activePinnedSuperChat.color }}>
+                                ₹{activePinnedSuperChat.amount}
+                            </span>
+                            <span className="sc-pinned-author">{activePinnedSuperChat.username}:</span>
+                            {activePinnedSuperChat.message && (
+                                <span className="sc-pinned-msg">{activePinnedSuperChat.message}</span>
+                            )}
+                        </div>
+                        <div className="sc-pinned-timer">
+                            <Clock size={11} /> {superChatCountdown}s
+                        </div>
+                    </div>
+                )}
+
                 {/* Messages Area — overflow-y: auto se scroll hota hai */}
                 <div className="chat-messages">
                     {messages.length === 0 ? (
@@ -1394,8 +1704,32 @@ function StreamPage() {
                         // Messages list — index key use kar rahe hain
                         // (ideal hota message ID use karna, future improvement)
                         messages.map((msg, index) => {
+                            if (msg.system) {
+                                return (
+                                    <div key={msg.id || index} className="chat-system-message-row">
+                                        <span>{msg.message}</span>
+                                    </div>
+                                )
+                            }
+
+                            if (msg.isSuperChat) {
+                                return (
+                                    <div key={msg.id || index} className="chat-superchat-item" style={{ borderLeft: `4px solid ${msg.color}` }}>
+                                        <div className="sc-item-header" style={{ background: `linear-gradient(90deg, ${msg.color} 0%, #1e1b4b 100%)` }}>
+                                            <span className="sc-item-author">{msg.username}</span>
+                                            <span className="sc-item-badge">₹{msg.amount} Super Chat</span>
+                                        </div>
+                                        {msg.message && (
+                                            <div className="sc-item-body">
+                                                {msg.message}
+                                            </div>
+                                        )}
+                                    </div>
+                                )
+                            }
+
                             // Logic: Kya pichla message bhi ishi user ne bheja tha?
-                            const isSameUser = index > 0 && messages[index - 1].username === msg.username
+                            const isSameUser = index > 0 && !messages[index - 1].system && messages[index - 1].username === msg.username
                             
                             const timeString = msg.timestamp 
                                 ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
@@ -1403,8 +1737,7 @@ function StreamPage() {
                             const userColor = getRandomColor(msg.username)
                             
                             return (
-                                <div key={index} className={`chat-message-item ${isSameUser ? 'same-user' : ''}`}>
-                                    {/* Agar same user hai, toh avatar nahi dikhayenge, sirf ek empty spacer denge */}
+                                <div key={msg.id || index} className={`chat-message-item ${isSameUser ? 'same-user' : ''}`}>
                                     {isSameUser ? (
                                         <div className="chat-avatar-spacer"></div>
                                     ) : (
@@ -1414,7 +1747,6 @@ function StreamPage() {
                                     )}
 
                                     <div className="chat-message-content">
-                                        {/* Same user pe naam aur time bhi hide karenge */}
                                         {!isSameUser && (
                                             <div className="chat-message-header">
                                                 <span className="chat-username" style={{ color: userColor }}>
@@ -1422,13 +1754,31 @@ function StreamPage() {
                                                 </span>
                                                 <span className="chat-timestamp">{timeString}</span>
                                                 {isOwner && (
-                                                    <button
-                                                        className="btn-msg-pin"
-                                                        onClick={() => handlePinMessage(msg.message)}
-                                                        title="Pin this message"
-                                                    >
-                                                        <Pin size={12} />
-                                                    </button>
+                                                    <div className="chat-msg-actions">
+                                                        <button
+                                                            className="btn-msg-mod-action"
+                                                            onClick={() => handlePinMessage(msg.message)}
+                                                            title="Pin message"
+                                                        >
+                                                            <Pin size={11} />
+                                                        </button>
+                                                        {msg.id && (
+                                                            <button
+                                                                className="btn-msg-mod-action delete"
+                                                                onClick={() => handleDeleteMessage(msg.id)}
+                                                                title="Delete message"
+                                                            >
+                                                                <Trash2 size={11} />
+                                                            </button>
+                                                        )}
+                                                        <button
+                                                            className="btn-msg-mod-action timeout"
+                                                            onClick={() => handleTimeoutUser(msg.username)}
+                                                            title={`Timeout ${msg.username} for 60s`}
+                                                        >
+                                                            <Clock size={11} />
+                                                        </button>
+                                                    </div>
                                                 )}
                                             </div>
                                         )}
@@ -1459,40 +1809,68 @@ function StreamPage() {
                         </div>
                     )}
 
+                    {/* Slow Mode Indicator Pill */}
+                    {slowModeSeconds > 0 && (
+                        <div className="chat-slow-mode-bar">
+                            <Clock size={12} />
+                            <span>Slow mode is active ({slowModeSeconds}s)</span>
+                        </div>
+                    )}
+
                     {/* Chat Input Form */}
                     <form className="chat-input-box" onSubmit={sendMessage}>
                         {/* 😊 Button — emoji picker toggle */}
                         <button
-                            type="button"  // type="button" zaroori hai — warna form submit ho jaata
+                            type="button"
                             className={`btn-emoji ${showEmojiPicker ? 'active' : ''}`}
-                            // Template literal + ternary → active class add/remove
                             onClick={() => setShowEmojiPicker(prev => !prev)}
-                            // prev => !prev → toggle: true→false, false→true
-                            disabled={!user}
+                            disabled={!user || isTimedOut || slowModeCooldown > 0}
                             title="Emoji picker"
                         >
                             <Smile size={18} />
                         </button>
 
+                        {/* 💎 Button — Super Chat */}
+                        <button
+                            type="button"
+                            className="btn-chat-superchat"
+                            onClick={() => setShowSuperChatModal(true)}
+                            disabled={!user}
+                            title="Send Super Chat (₹)"
+                        >
+                            <Sparkles size={17} />
+                        </button>
+
                         {/* Text Input */}
                         <input
                             type="text"
-                            placeholder={user ? 'Send a message...' : 'Login to chat'}
-                            // Ternary → logged out hone pe hint dikhao
-                            value={chatInput}                          // Controlled input
+                            placeholder={
+                                isTimedOut 
+                                    ? `You are timed out (${timeoutSecondsRemaining}s)` 
+                                    : slowModeCooldown > 0 
+                                        ? `Slow mode active (${slowModeCooldown}s)...` 
+                                        : user 
+                                            ? 'Send a message...' 
+                                            : 'Login to chat'
+                            }
+                            value={chatInput}
                             onChange={(e) => setChatInput(e.target.value)}
-                            disabled={!user}   // Logged out → type nahi kar sakte
-                            maxLength={200}    // Max 200 characters
+                            disabled={!user || isTimedOut || (!isOwner && slowModeCooldown > 0)}
+                            maxLength={200}
                         />
 
                         {/* Send Button */}
                         <button
                             type="submit"
                             className="btn-chat"
-                            disabled={!user || !chatInput.trim()}
-                        // Disabled: logged out hai ya empty message hai
+                            title="Send message"
+                            disabled={!user || !chatInput.trim() || isTimedOut || (!isOwner && slowModeCooldown > 0)}
                         >
-                            <Send size={15} />
+                            {slowModeCooldown > 0 && !isOwner ? (
+                                <span style={{ fontSize: '0.75rem', fontWeight: 700 }}>{slowModeCooldown}s</span>
+                            ) : (
+                                <Send size={16} />
+                            )}
                         </button>
                     </form>
                 </div>
@@ -1519,6 +1897,8 @@ function StreamPage() {
                 </div>
             )}
 
+
+
             {/* ═══ SHARE TOAST NOTIFICATION ═══ */}
             {shareToast && (
                 <div className="toast-notification top-right">
@@ -1534,6 +1914,13 @@ function StreamPage() {
                     <span>{reminderToast}</span>
                 </div>
             )}
+
+            {/* ═══ SUPER CHAT MODAL ═══ */}
+            <SuperChatModal
+                isOpen={showSuperChatModal}
+                onClose={() => setShowSuperChatModal(false)}
+                onSendSuperChat={handleSendSuperChat}
+            />
 
         </div>
     )

@@ -59,7 +59,7 @@ function StreamCard({ stream }) {
 
     return (
         // Link → click pe live/scheduled stream ke liye /stream/:id pe aur VOD ke liye /video/:id pe jaata hai
-        <Link to={streamUrl} className="stream-card" style={{ textDecoration: 'none' }}>
+        <Link to={streamUrl} state={{ from: 'home', fromLabel: 'Home' }} className="stream-card" style={{ textDecoration: 'none' }}>
 
             {/* Thumbnail — Real frame (fallback to placeholder if not found) */}
             <div className="stream-thumbnail">

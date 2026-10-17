@@ -7,6 +7,7 @@ const Stream = require('../models/stream.model')
 const ApiError = require('../utils/ApiError')
 const ApiResponse = require('../utils/ApiResponse')
 const redisClient = require('../config/redis')
+const { sendFollowNotification } = require('../utils/notificationService')
 
 // ── Toggle Follow / Unfollow ─────────────────────────────────────
 async function toggleFollow(req, res, next) {
@@ -52,6 +53,12 @@ async function toggleFollow(req, res, next) {
                 { $addToSet: { followers: currentUserId } },
                 { new: true }
             )
+            // 🔔 Send real-time follow notification
+            sendFollowNotification({
+                streamerId: targetUserId,
+                followerUser: currentUser
+            })
+
             return res.status(200).json(new ApiResponse(200, {
                 isFollowing: true,
                 followersCount: updatedTarget.followers?.length || 0

@@ -34,6 +34,12 @@ backend/data/
 # .lock file — NodeMediaServer ka runtime lock
 backend/.lock
 
+# ─── Debug / Test Files ──────────────────────────────────────────
+# FFmpeg test log — debug session mein bana tha, production mein nahi chahiye
+backend/ffmpeg_test.log
+# checkQueue.js — BullMQ ko debug karne ke liye bana tha, permanent code nahi hai
+backend/checkQueue.js
+
 # ─── Large Media Assets — GitHub pe 100MB limit hai ─────────────
 # Hero background video — bada file, GitHub pe push nahi hoga
 frontend/public/hero-bg.mp4

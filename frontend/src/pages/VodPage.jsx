@@ -14,6 +14,28 @@ function VodPage() {
     const currentTimeRef = useRef(resumeTime || 0)
     const { user } = useAuth()
     const { openMiniplayer, closeMiniplayer } = usePlayer()
+
+    const fromSource = location.state?.from
+    const fromLabel = location.state?.fromLabel || 
+        (fromSource === 'videos' ? 'Videos' :
+         fromSource === 'browse' ? 'Browse' :
+         fromSource === 'home' ? 'Home' :
+         'Home')
+
+    function handleGoBack() {
+        if (fromSource === 'videos') {
+            navigate('/videos')
+        } else if (fromSource === 'browse') {
+            navigate('/browse')
+        } else if (fromSource === 'home') {
+            navigate('/')
+        } else if (window.history.state && window.history.state.idx > 0) {
+            navigate(-1)
+        } else {
+            navigate('/')
+        }
+    }
+
     const videoRef = useRef(null)
     const [stream, setStream] = useState(null)
     const [loading, setLoading] = useState(true)
@@ -302,14 +324,6 @@ function VodPage() {
             setTimeout(() => setShareToast(false), 2500)
         } catch {
             alert('Video Link: ' + window.location.href)
-        }
-    }
-
-    // Playback Speed Handler
-    function handleSpeedChange(speed) {
-        setPlaybackSpeed(speed)
-        if (videoRef.current) {
-            videoRef.current.playbackRate = speed
         }
     }
 
@@ -765,6 +779,18 @@ function VodPage() {
     return (
         <div className="vod-page">
             <div className="vod-container">
+                {/* Back Button on Top */}
+                <div className="vod-top-nav">
+                    <button 
+                        className="btn-back-vod" 
+                        onClick={handleGoBack}
+                        title={`Go back to ${fromLabel}`}
+                    >
+                        <ArrowLeft size={16} />
+                        <span>Back to {fromLabel}</span>
+                    </button>
+                </div>
+
                 <div 
                     className="vod-player-wrapper"
                     ref={playerWrapperRef}

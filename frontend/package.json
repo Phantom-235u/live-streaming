@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "canvas-confetti": "^1.9.4",
     "emoji-picker-react": "^4.22.3",
     "hls.js": "^1.7.3",
     "lucide-react": "^1.48.0",

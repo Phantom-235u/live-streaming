@@ -277,6 +277,7 @@ function BrowsePage() {
                                     <Link
                                         key={stream._id}
                                         to={targetUrl}
+                                        state={{ from: 'browse', fromLabel: 'Browse' }}
                                         className="stream-card"
                                         style={{ textDecoration: 'none' }}
                                     >
