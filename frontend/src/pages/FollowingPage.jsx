@@ -11,6 +11,7 @@ import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Users, Radio, Film, Eye, Heart, Compass } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { API_BASE_URL, HLS_BASE_URL } from '../config/api'
 
 function getRandomColor(str) {
     let hash = 0
@@ -55,7 +56,7 @@ function FollowingPage() {
         async function fetchFollowingFeed() {
             try {
                 const token = localStorage.getItem('token')
-                const res = await fetch('http://localhost:5000/api/v1/users/following/feed', {
+                const res = await fetch(`${API_BASE_URL}/api/v1/users/following/feed`, {
                     headers: { Authorization: `Bearer ${token}` }
                 })
                 const data = await res.json()
@@ -91,7 +92,7 @@ function FollowingPage() {
     async function handleUnfollow(creatorId) {
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch(`http://localhost:5000/api/v1/users/${creatorId}/follow`, {
+            const res = await fetch(`${API_BASE_URL}/api/v1/users/${creatorId}/follow`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` }
             })
@@ -174,7 +175,7 @@ function FollowingPage() {
                                         <Link key={stream._id} to={`/stream/${stream._id}`} className="stream-card" style={{ textDecoration: 'none' }}>
                                             <div className="stream-thumbnail">
                                                 <img 
-                                                    src={`http://localhost:5000/hls/live/${stream._id}/thumbnail.jpg`}
+                                                    src={`${HLS_BASE_URL}/${stream._id}/thumbnail.jpg`}
                                                     alt={stream.title}
                                                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                                     onError={(e) => { e.target.src = `https://picsum.photos/seed/${stream._id}/320/180` }}
@@ -221,7 +222,7 @@ function FollowingPage() {
                                         <Link key={stream._id} to={`/video/${stream._id}`} className="stream-card" style={{ textDecoration: 'none' }}>
                                             <div className="stream-thumbnail">
                                                 <img 
-                                                    src={`http://localhost:5000/hls/live/${stream._id}/thumbnail.jpg`}
+                                                    src={`${HLS_BASE_URL}/${stream._id}/thumbnail.jpg`}
                                                     alt={stream.title}
                                                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                                     onError={(e) => { e.target.src = `https://picsum.photos/seed/${stream._id}/320/180` }}

@@ -17,6 +17,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { io } from 'socket.io-client'
+import { API_BASE_URL, SOCKET_URL } from '../config/api'
 import {
     Camera,
     CameraOff,
@@ -556,7 +557,7 @@ export default function BroadcastStudioModal({
 
         try {
             // 1. Establish dedicated live streaming socket connection
-            const socket = io('http://localhost:5000')
+            const socket = io(SOCKET_URL)
             socketRef.current = socket
 
             socket.on('connect', () => {
@@ -704,7 +705,7 @@ export default function BroadcastStudioModal({
         if (targetId) {
             try {
                 const token = localStorage.getItem('token')
-                await fetch(`http://localhost:5000/api/v1/streams/${targetId}`, {
+                await fetch(`${API_BASE_URL}/api/v1/streams/${targetId}`, {
                     method: 'DELETE',
                     headers: {
                         Authorization: `Bearer ${token}`

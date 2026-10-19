@@ -12,6 +12,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 import { createContext, useContext, useState, useEffect } from 'react'
+import { API_BASE_URL } from '../config/api'
 
 // Step 1: Context object banao — yeh ek "global store" ki tarah hai
 // null default value hai — agar Provider ke bahar use karo toh null milega
@@ -51,7 +52,7 @@ export function AuthProvider({ children }) {
 
             // Token hai → backend se verify karo (expire toh nahi hua?)
             try {
-                const res = await fetch('http://localhost:5000/api/v1/auth/me', {
+                const res = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
                     headers: { Authorization: `Bearer ${token}` }
                     // Bearer token → HTTP Authorization header ka standard format
                 })
@@ -93,7 +94,7 @@ export function AuthProvider({ children }) {
         const token = localStorage.getItem('token')
         try {
             // Backend ko bhi batao (server-side session cleanup ke liye)
-            await fetch('http://localhost:5000/api/v1/auth/logout', {
+            await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` }
             })

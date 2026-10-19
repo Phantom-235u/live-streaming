@@ -15,6 +15,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, AlertTriangle } from 'lucide-react'
+import { API_BASE_URL } from '../config/api'
 
 function RegisterPage() {
     // ── Form State — 4 fields ──────────────────────────────────────────
@@ -42,7 +43,7 @@ function RegisterPage() {
         setError('')
 
         try {
-            const response = await fetch('http://localhost:5000/api/v1/auth/register', {
+            const response = await fetch(`${API_BASE_URL}/api/v1/auth/register`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(formData)

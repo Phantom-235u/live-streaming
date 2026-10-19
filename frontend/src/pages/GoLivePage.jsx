@@ -14,6 +14,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Radio, Calendar, AlertTriangle, Clock, Layers, Sparkles, Monitor, Copy, Check, Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { API_BASE_URL } from '../config/api'
 
 const CATEGORIES = [
     'Just Chatting',
@@ -75,7 +76,7 @@ function GoLivePage() {
                 payload.scheduledAt = new Date(scheduledAt).toISOString()
             }
 
-            const response = await fetch('http://localhost:5000/api/v1/streams', {
+            const response = await fetch(`${API_BASE_URL}/api/v1/streams`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

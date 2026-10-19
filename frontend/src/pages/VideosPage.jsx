@@ -9,6 +9,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Film, Eye, Clock, Radio } from 'lucide-react'
+import { API_BASE_URL, HLS_BASE_URL } from '../config/api'
 
 // Avatar ke liye dynamic consistent color generator
 function getRandomColor(str) {
@@ -49,10 +50,11 @@ function VideosPage() {
     useEffect(() => {
         async function fetchVideos() {
             try {
-                const res = await fetch('http://localhost:5000/api/v1/streams?status=ended', { cache: 'no-store' })
+                const res = await fetch(`${API_BASE_URL}/api/v1/streams?status=ended`, { cache: 'no-store' })
                 const data = await res.json()
                 if (res.ok) {
-                    setVideos(data.data || [])
+                    const list = Array.isArray(data.data) ? data.data : (data.data?.streams || [])
+                    setVideos(list)
                 } else {
                     setError('Failed to load video library')
                 }
@@ -140,7 +142,7 @@ function VideosPage() {
                                         {/* Thumbnail Container */}
                                         <div className="stream-thumbnail">
                                             <img 
-                                                src={`http://localhost:5000/hls/live/${stream._id}/thumbnail.jpg`} 
+                                                src={`${HLS_BASE_URL}/${stream._id}/thumbnail.jpg`} 
                                                 alt={stream.title || 'Video Recording'} 
                                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                                 onError={(e) => {

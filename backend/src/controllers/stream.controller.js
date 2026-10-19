@@ -54,10 +54,30 @@ async function getAllStreams(req, res, next) {
         if (req.query.status) {
             filter.status = req.query.status
         }
-        const streams = await Stream.find(filter)
+        if (req.query.category && req.query.category !== 'All') {
+            filter.category = req.query.category
+        }
+
+        // Pagination parameters (Max cap 50 per page to protect server memory)
+        const hasExplicitPagination = req.query.page !== undefined || req.query.limit !== undefined
+        const page = Math.max(1, parseInt(req.query.page) || 1)
+        const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 12))
+        const skip = (page - 1) * limit
+
+        let query = Stream.find(filter)
             .sort({ createdAt: -1 })
             .populate('streamer', 'name username streamKey')
-            .lean() // Plain JS object banao taaki mutate kar sakein
+            .lean()
+
+        if (hasExplicitPagination) {
+            query = query.skip(skip).limit(limit)
+        }
+
+        // Concurrent data & total count fetch
+        const [streams, total] = await Promise.all([
+            query,
+            Stream.countDocuments(filter)
+        ])
             
         // Agar stream LIVE hai toh MongoDB views ko Redis ke "concurrent" views se overwrite karo
         for (let s of streams) {
@@ -69,6 +89,28 @@ async function getAllStreams(req, res, next) {
             }
         }
 
+        const totalPages = Math.ceil(total / (hasExplicitPagination ? limit : (total || 1)))
+
+        // Standard REST pagination headers
+        res.setHeader('X-Total-Count', total)
+        res.setHeader('X-Total-Pages', totalPages)
+        res.setHeader('X-Current-Page', page)
+
+        if (hasExplicitPagination) {
+            return res.status(200).json(new ApiResponse(200, {
+                streams,
+                pagination: {
+                    total,
+                    page,
+                    limit,
+                    totalPages,
+                    hasNextPage: page < totalPages,
+                    hasPrevPage: page > 1
+                }
+            }, "Streams fetched successfully with pagination"))
+        }
+
+        // Legacy format for backward compatibility with existing frontend
         res.status(200).json(new ApiResponse(200, streams, "All streams fetched successfully"))
     }
     catch (error) {

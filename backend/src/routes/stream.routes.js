@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router()
 const protect = require('../middlewares/auth.middleware')
+const validate = require('../middlewares/validate.middleware')
+const { createStreamSchema } = require('../validators/stream.validator')
 const jwt = require('jsonwebtoken')
 const {
     createStream,
@@ -32,7 +34,7 @@ const optionalAuth = (req, res, next) => {
 router.get('/search', globalSearch)
 router.get('/analytics', protect, getStreamAnalytics)
 
-router.post('/', protect, createStream)
+router.post('/', protect, validate(createStreamSchema), createStream)
 router.get('/', getAllStreams)
 
 // ── Reaction (Like & Dislike) Routes ───────────────────────────────

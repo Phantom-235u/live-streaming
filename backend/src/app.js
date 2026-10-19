@@ -9,14 +9,16 @@ const userRoutes = require('./routes/user.routes')
 const commentRoutes = require('./routes/comment.routes')
 const notificationRoutes = require('./routes/notification.routes')
 const errorHandler = require('./middlewares/errorhandler')
-
+const { apiLimiter } = require('./middlewares/rateLimiter.middleware')
+const logger = require('./utils/logger')
 
 const app = express();
 
-
 app.use(helmet({ crossOriginResourcePolicy: false })); // crossOriginResourcePolicy off — HLS files browser mein load ho sakein
 app.use(cors());
-app.use(morgan('dev')); // print every http request in terminal
+
+// HTTP requests ko Winston logger stream se pass karo
+app.use(morgan(':method :url :status :res[content-length] - :response-time ms', { stream: logger.stream }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));//to parse html form data into json format and use true to parse nested object 
 
@@ -33,6 +35,9 @@ app.use('/hls', express.static(path.join(__dirname, '../public/hls'), {
         res.setHeader('Expires', '0')
     }
 }))
+
+// General API Rate Limiter — 100 requests per 15 min per IP
+app.use('/api/v1', apiLimiter)
 
 app.use('/api/v1/auth', authRouter)
 app.use('/api/v1/streams', streamRoutes)

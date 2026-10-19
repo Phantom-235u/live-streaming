@@ -11,6 +11,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { Compass, Search, Eye, Radio, Sparkles, Filter } from 'lucide-react'
+import { API_BASE_URL, HLS_BASE_URL } from '../config/api'
 
 // Avatar ke liye dynamic consistent color
 function getRandomColor(str) {
@@ -55,10 +56,11 @@ function BrowsePage() {
         async function fetchStreams() {
             try {
                 // Saari streams fetch karte hain taaki client-side smooth filtering ho sake
-                const res = await fetch('http://localhost:5000/api/v1/streams', { cache: 'no-store' })
+                const res = await fetch(`${API_BASE_URL}/api/v1/streams`, { cache: 'no-store' })
                 const data = await res.json()
                 if (res.ok) {
-                    setStreams(data.data || [])
+                    const streamsList = Array.isArray(data.data) ? data.data : (data.data?.streams || [])
+                    setStreams(streamsList)
                 } else {
                     setError('Failed to load streams')
                 }
@@ -284,7 +286,7 @@ function BrowsePage() {
                                         {/* Thumbnail Container */}
                                         <div className="stream-thumbnail">
                                             <img
-                                                src={`http://localhost:5000/hls/live/${stream._id}/thumbnail.jpg`}
+                                                src={`${HLS_BASE_URL}/${stream._id}/thumbnail.jpg`}
                                                 alt={stream.title || 'Stream Thumbnail'}
                                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                                 onError={(e) => {

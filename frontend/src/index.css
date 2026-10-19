@@ -8186,6 +8186,7 @@ body {
 
 .superchat-custom-input {
     -moz-appearance: textfield;
+    appearance: textfield;
 }
 
 .superchat-custom-clear {

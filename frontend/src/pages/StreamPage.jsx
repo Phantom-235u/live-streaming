@@ -34,6 +34,7 @@ import { usePlayer } from '../context/PlayerContext'
 import InPageBroadcaster from '../components/InPageBroadcaster'
 import SuperChatModal from '../components/SuperChatModal'
 import confetti from 'canvas-confetti'
+import { API_BASE_URL, SOCKET_URL, HLS_BASE_URL } from '../config/api'
 
 // ─────────────────────────────────────────────────────────────────
 // Helper: Username se consistent color generate karo
@@ -182,7 +183,7 @@ function StreamPage() {
             artist: channel,
             artwork: [
                 {
-                    src: `http://localhost:5000/hls/live/${id}/thumbnail.jpg`,
+                    src: `${HLS_BASE_URL}/${id}/thumbnail.jpg`,
                     sizes: '512x512',
                     type: 'image/jpeg'
                 }
@@ -384,8 +385,8 @@ function StreamPage() {
         if (!stream || stream.status !== 'live') return
         if (!videoRef.current) return
 
-        // HLS URL — Express static server (port 5000) se serve hoti hai
-        const hlsUrl = `http://localhost:5000/hls/live/${stream._id}/index.m3u8`
+        // HLS URL — Express static server se serve hoti hai
+        const hlsUrl = `${HLS_BASE_URL}/${stream._id}/index.m3u8`
 
         let hlsInstance = null
 
@@ -499,7 +500,7 @@ function StreamPage() {
     useEffect(() => {
         async function fetchStream() {
             try {
-                const res = await fetch(`http://localhost:5000/api/v1/streams/${id}`)
+                const res = await fetch(`${API_BASE_URL}/api/v1/streams/${id}`)
                 const data = await res.json()
 
                 if (res.ok) {
@@ -530,7 +531,7 @@ function StreamPage() {
 
         const interval = setInterval(async () => {
             try {
-                const res = await fetch(`http://localhost:5000/api/v1/streams/${id}`, {
+                const res = await fetch(`${API_BASE_URL}/api/v1/streams/${id}`, {
                     cache: 'no-store'
                 })
                 const data = await res.json()
@@ -574,7 +575,7 @@ function StreamPage() {
         if (!id) return
 
         // Backend se WebSocket connection banao
-        const socket = io('http://localhost:5000')
+        const socket = io(SOCKET_URL)
         socketRef.current = socket  // Ref mein save karo taaki sendMessage function use kar sake
 
         // Server ko batao: "main is stream ka room join karna chahta hoon"
@@ -789,7 +790,7 @@ function StreamPage() {
         setIsEnding(true)
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch(`http://localhost:5000/api/v1/streams/${id}`, {
+            const res = await fetch(`${API_BASE_URL}/api/v1/streams/${id}`, {
                 method: 'DELETE',
                 headers: { Authorization: `Bearer ${token}` }
             })
@@ -822,7 +823,7 @@ function StreamPage() {
             try {
                 const token = localStorage.getItem('token')
                 const headers = token ? { Authorization: `Bearer ${token}` } : {}
-                const res = await fetch(`http://localhost:5000/api/v1/users/${streamerId}/follow-status`, { headers })
+                const res = await fetch(`${API_BASE_URL}/api/v1/users/${streamerId}/follow-status`, { headers })
                 const data = await res.json()
                 if (res.ok) {
                     setIsFollowing(data.data.isFollowing)
@@ -844,7 +845,7 @@ function StreamPage() {
         setFollowLoading(true)
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch(`http://localhost:5000/api/v1/users/${streamerId}/follow`, {
+            const res = await fetch(`${API_BASE_URL}/api/v1/users/${streamerId}/follow`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` }
             })
@@ -867,7 +868,7 @@ function StreamPage() {
             try {
                 const token = localStorage.getItem('token')
                 const headers = token ? { Authorization: `Bearer ${token}` } : {}
-                const res = await fetch(`http://localhost:5000/api/v1/streams/${id}/like-status`, { headers })
+                const res = await fetch(`${API_BASE_URL}/api/v1/streams/${id}/like-status`, { headers })
                 const data = await res.json()
                 if (res.ok && data.data) {
                     setIsLiked(Boolean(data.data.isLiked))
@@ -904,7 +905,7 @@ function StreamPage() {
 
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch(`http://localhost:5000/api/v1/streams/${id}/like`, {
+            const res = await fetch(`${API_BASE_URL}/api/v1/streams/${id}/like`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` }
             })
@@ -954,7 +955,7 @@ function StreamPage() {
 
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch(`http://localhost:5000/api/v1/streams/${id}/dislike`, {
+            const res = await fetch(`${API_BASE_URL}/api/v1/streams/${id}/dislike`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` }
             })

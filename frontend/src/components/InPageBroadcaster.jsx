@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { io } from 'socket.io-client'
+import { SOCKET_URL } from '../config/api'
 import {
     Camera,
     CameraOff,
@@ -355,7 +356,7 @@ export default function InPageBroadcaster({
         if (!canvas) return
 
         try {
-            const socket = io('http://localhost:5000')
+            const socket = io(SOCKET_URL)
             socketRef.current = socket
 
             const canvasStream = canvas.captureStream(30)

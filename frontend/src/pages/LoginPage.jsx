@@ -16,6 +16,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, AlertTriangle } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { API_BASE_URL } from '../config/api'
 
 function LoginPage() {
     // ── Form State ─────────────────────────────────────────────────────
@@ -58,7 +59,7 @@ function LoginPage() {
         setError('') // Pehle ki error saaf karo
 
         try {
-            const response = await fetch('http://localhost:5000/api/v1/auth/login', {
+            const response = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 // Content-Type → server ko batao ki body mein JSON aa raha hai

@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import Hls from 'hls.js'
 import { Play, Pause, Volume2, VolumeX, Maximize2, X, Radio } from 'lucide-react'
 import { usePlayer } from '../context/PlayerContext'
+import { HLS_BASE_URL } from '../config/api'
 
 export default function GlobalMiniplayer() {
     const { miniplayer, closeMiniplayer, dismissMiniplayerForSession } = usePlayer()
@@ -34,7 +35,7 @@ export default function GlobalMiniplayer() {
         const video = videoRef.current
         if (!video) return
 
-        const hlsUrl = `http://localhost:5000/hls/live/${miniplayer.id}/index.m3u8`
+        const hlsUrl = `${HLS_BASE_URL}/${miniplayer.id}/index.m3u8`
         let hlsInstance = null
         const isVod = miniplayer.type === 'vod'
         const initialPos = miniplayer.currentTime || 0
@@ -94,7 +95,7 @@ export default function GlobalMiniplayer() {
             artist: miniplayer.streamer || 'Streamer Channel',
             artwork: [
                 {
-                    src: `http://localhost:5000/hls/live/${miniplayer.id}/thumbnail.jpg`,
+                    src: `${HLS_BASE_URL}/${miniplayer.id}/thumbnail.jpg`,
                     sizes: '512x512',
                     type: 'image/jpeg'
                 }

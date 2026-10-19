@@ -11,6 +11,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { Eye, Radio, Globe, Calendar } from 'lucide-react'
+import { API_BASE_URL, HLS_BASE_URL } from '../config/api'
 
 // ─────────────────────────────────────────────────────────────────
 // Helper: Username se consistent aur BEAUTIFUL color generate karo
@@ -64,7 +65,7 @@ function StreamCard({ stream }) {
             {/* Thumbnail — Real frame (fallback to placeholder if not found) */}
             <div className="stream-thumbnail">
                 <img 
-                    src={`http://localhost:5000/hls/live/${stream._id}/thumbnail.jpg`} 
+                    src={`${HLS_BASE_URL}/${stream._id}/thumbnail.jpg`} 
                     alt="Stream Thumbnail" 
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     onError={(e) => {
@@ -195,9 +196,9 @@ function HomePage() {
             try {
                 // Teeno endpoints ek saath fetch karo (Performance ke liye Promise.all)
                 const [liveRes, scheduledRes, pastRes] = await Promise.all([
-                    fetch('http://localhost:5000/api/v1/streams?status=live', { cache: 'no-store' }),
-                    fetch('http://localhost:5000/api/v1/streams?status=scheduled', { cache: 'no-store' }),
-                    fetch('http://localhost:5000/api/v1/streams?status=ended', { cache: 'no-store' })
+                    fetch(`${API_BASE_URL}/api/v1/streams?status=live`, { cache: 'no-store' }),
+                    fetch(`${API_BASE_URL}/api/v1/streams?status=scheduled`, { cache: 'no-store' }),
+                    fetch(`${API_BASE_URL}/api/v1/streams?status=ended`, { cache: 'no-store' })
                 ])
                 
                 if (liveRes.ok) {

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, X, Radio, User, Film, Eye, ArrowRight, Loader2 } from 'lucide-react'
+import { API_BASE_URL } from '../config/api'
 
 function getRandomColor(str) {
     let hash = 0
@@ -58,7 +59,7 @@ function NavbarSearch() {
         const timer = setTimeout(async () => {
             try {
                 setLoading(true)
-                const res = await fetch(`http://localhost:5000/api/v1/streams/search?q=${encodeURIComponent(query.trim())}`)
+                const res = await fetch(`${API_BASE_URL}/api/v1/streams/search?q=${encodeURIComponent(query.trim())}`)
                 const data = await res.json()
                 if (res.ok && data.data) {
                     setResults(data.data)

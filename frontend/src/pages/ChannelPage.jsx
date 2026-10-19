@@ -18,6 +18,7 @@ import {
     ExternalLink
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { API_BASE_URL, HLS_BASE_URL } from '../config/api'
 import {
     BANNER_THEMES,
     TwitterIcon,
@@ -56,7 +57,7 @@ export default function ChannelPage() {
                     headers['Authorization'] = `Bearer ${token}`
                 }
 
-                const res = await fetch(`http://localhost:5000/api/v1/users/channel/${username}`, {
+                const res = await fetch(`${API_BASE_URL}/api/v1/users/channel/${username}`, {
                     headers
                 })
                 const json = await res.json()
@@ -105,7 +106,7 @@ export default function ChannelPage() {
             const token = localStorage.getItem('token')
             const targetId = channelData.user._id
 
-            const res = await fetch(`http://localhost:5000/api/v1/users/${targetId}/follow`, {
+            const res = await fetch(`${API_BASE_URL}/api/v1/users/${targetId}/follow`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`
@@ -379,7 +380,7 @@ export default function ChannelPage() {
                                 <div className="spotlight-card">
                                     <div className="spotlight-thumb-wrap">
                                         <img
-                                            src={`http://localhost:5000/hls/live/${liveStream._id}/thumbnail.jpg`}
+                                            src={`${HLS_BASE_URL}/${liveStream._id}/thumbnail.jpg`}
                                             alt={liveStream.title}
                                             className="spotlight-thumbnail"
                                             onError={(e) => {
@@ -449,7 +450,7 @@ export default function ChannelPage() {
                                     <Link key={s._id} to={`/video/${s._id}`} className="stream-card" style={{ textDecoration: 'none' }}>
                                         <div className="stream-thumbnail">
                                             <img
-                                                src={`http://localhost:5000/hls/live/${s._id}/thumbnail.jpg`}
+                                                src={`${HLS_BASE_URL}/${s._id}/thumbnail.jpg`}
                                                 alt={s.title || 'Video Recording'}
                                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                                 onError={(e) => {
@@ -523,7 +524,7 @@ export default function ChannelPage() {
                                     <Link key={s._id} to={`/video/${s._id}`} className="stream-card" style={{ textDecoration: 'none' }}>
                                         <div className="stream-thumbnail">
                                             <img
-                                                src={`http://localhost:5000/hls/live/${s._id}/thumbnail.jpg`}
+                                                src={`${HLS_BASE_URL}/${s._id}/thumbnail.jpg`}
                                                 alt={s.title || 'Video Recording'}
                                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                                 onError={(e) => {

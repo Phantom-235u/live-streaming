@@ -3,14 +3,50 @@ const Stream = require('../models/stream.model')
 const ApiError = require('../utils/ApiError')
 const ApiResponse = require('../utils/ApiResponse')
 
-// ── 1. Get All Comments for a Stream ───────────────────────────────
+// ── 1. Get Comments for a Stream (with smart pagination support) ────
 async function getCommentsByStream(req, res, next) {
     try {
         const { streamId } = req.params
 
-        const comments = await Comment.find({ stream: streamId })
+        const hasExplicitPagination = req.query.page !== undefined || req.query.limit !== undefined
+        const page = Math.max(1, parseInt(req.query.page) || 1)
+        const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20))
+        const skip = (page - 1) * limit
+
+        let query = Comment.find({ stream: streamId })
             .populate('user', 'name username')
             .sort({ createdAt: -1 })
+
+        if (hasExplicitPagination) {
+            query = query.skip(skip).limit(limit)
+        }
+
+        const [comments, total] = await Promise.all([
+            query,
+            Comment.countDocuments({ stream: streamId })
+        ])
+
+        const totalPages = Math.ceil(total / (hasExplicitPagination ? limit : (total || 1)))
+
+        res.setHeader('X-Total-Count', total)
+        res.setHeader('X-Total-Pages', totalPages)
+        res.setHeader('X-Current-Page', page)
+
+        if (hasExplicitPagination) {
+            return res.status(200).json(
+                new ApiResponse(200, {
+                    comments,
+                    pagination: {
+                        total,
+                        page,
+                        limit,
+                        totalPages,
+                        hasNextPage: page < totalPages,
+                        hasPrevPage: page > 1
+                    }
+                }, "Comments fetched successfully with pagination")
+            )
+        }
 
         return res.status(200).json(
             new ApiResponse(200, comments, "Comments fetched successfully")

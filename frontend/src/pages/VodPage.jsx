@@ -4,6 +4,7 @@ import Hls from 'hls.js'
 import { Eye, ThumbsUp, ThumbsDown, Share2, Check, Gauge, MessageSquare, Trash2, Play, Pause, Volume2, VolumeX, Maximize, PictureInPicture2, Settings, ChevronRight, ArrowLeft } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { usePlayer } from '../context/PlayerContext'
+import { API_BASE_URL, HLS_BASE_URL } from '../config/api'
 
 function VodPage() {
     const { id } = useParams()
@@ -110,7 +111,7 @@ function VodPage() {
             artist: channel,
             artwork: [
                 {
-                    src: `http://localhost:5000/hls/live/${id}/thumbnail.jpg`,
+                    src: `${HLS_BASE_URL}/${id}/thumbnail.jpg`,
                     sizes: '512x512',
                     type: 'image/jpeg'
                 }
@@ -191,7 +192,7 @@ function VodPage() {
     useEffect(() => {
         async function fetchStream() {
             try {
-                const res = await fetch(`http://localhost:5000/api/v1/streams/${id}`)
+                const res = await fetch(`${API_BASE_URL}/api/v1/streams/${id}`)
                 const data = await res.json()
                 if (res.ok) {
                     setStream(data.data)
@@ -214,7 +215,7 @@ function VodPage() {
             try {
                 const token = localStorage.getItem('token')
                 const headers = token ? { Authorization: `Bearer ${token}` } : {}
-                const res = await fetch(`http://localhost:5000/api/v1/streams/${id}/like-status`, { headers })
+                const res = await fetch(`${API_BASE_URL}/api/v1/streams/${id}/like-status`, { headers })
                 const data = await res.json()
                 if (res.ok && data.data) {
                     setIsLiked(Boolean(data.data.isLiked))
@@ -253,7 +254,7 @@ function VodPage() {
 
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch(`http://localhost:5000/api/v1/streams/${id}/like`, {
+            const res = await fetch(`${API_BASE_URL}/api/v1/streams/${id}/like`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` }
             })
@@ -299,7 +300,7 @@ function VodPage() {
 
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch(`http://localhost:5000/api/v1/streams/${id}/dislike`, {
+            const res = await fetch(`${API_BASE_URL}/api/v1/streams/${id}/dislike`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` }
             })
@@ -343,11 +344,12 @@ function VodPage() {
         if (!id) return
         async function fetchComments() {
             try {
-                const res = await fetch(`http://localhost:5000/api/v1/comments/stream/${id}`)
+                const res = await fetch(`${API_BASE_URL}/api/v1/comments/stream/${id}`)
                 const data = await res.json()
                 if (res.ok && data.data) {
-                    setComments(data.data)
-                    localStorage.setItem(`vod_comments_${id}`, JSON.stringify(data.data))
+                    const commentsList = Array.isArray(data.data) ? data.data : (data.data?.comments || [])
+                    setComments(commentsList)
+                    localStorage.setItem(`vod_comments_${id}`, JSON.stringify(commentsList))
                     return
                 }
             } catch (err) {
@@ -398,7 +400,7 @@ function VodPage() {
 
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch(`http://localhost:5000/api/v1/comments/stream/${id}`, {
+            const res = await fetch(`${API_BASE_URL}/api/v1/comments/stream/${id}`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -429,7 +431,7 @@ function VodPage() {
 
         try {
             const token = localStorage.getItem('token')
-            await fetch(`http://localhost:5000/api/v1/comments/${commentId}`, {
+            await fetch(`${API_BASE_URL}/api/v1/comments/${commentId}`, {
                 method: 'DELETE',
                 headers: { Authorization: `Bearer ${token}` }
             })
@@ -462,7 +464,7 @@ function VodPage() {
 
         try {
             const token = localStorage.getItem('token')
-            await fetch(`http://localhost:5000/api/v1/comments/${commentId}/like`, {
+            await fetch(`${API_BASE_URL}/api/v1/comments/${commentId}/like`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` }
             })
@@ -713,7 +715,7 @@ function VodPage() {
         if (!stream || stream.status !== 'ended') return
         if (!videoRef.current) return
 
-        const hlsUrl = `http://localhost:5000/hls/live/${stream._id}/index.m3u8`
+        const hlsUrl = `${HLS_BASE_URL}/${stream._id}/index.m3u8`
         let hlsInstance;
 
         if (Hls.isSupported()) {
@@ -806,7 +808,7 @@ function VodPage() {
                         controls={false}
                         controlsList="nodownload nofullscreen noremoteplayback"
                         onContextMenu={(e) => e.preventDefault()}
-                        poster={`http://localhost:5000/hls/live/${stream._id}/thumbnail.jpg`}
+                        poster={`${HLS_BASE_URL}/${stream._id}/thumbnail.jpg`}
                         onClick={togglePlay}
                         onPlay={() => setIsPlaying(true)}
                         onPause={() => setIsPlaying(false)}

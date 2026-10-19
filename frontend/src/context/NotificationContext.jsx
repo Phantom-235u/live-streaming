@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { io } from 'socket.io-client'
 import { useAuth } from './AuthContext'
+import { API_BASE_URL, SOCKET_URL } from '../config/api'
 
 const NotificationContext = createContext(null)
 
@@ -61,7 +62,7 @@ export function NotificationProvider({ children }) {
         try {
             setLoading(true)
             const token = localStorage.getItem('token')
-            const res = await fetch('http://localhost:5000/api/v1/notifications', {
+            const res = await fetch(`${API_BASE_URL}/api/v1/notifications`, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
@@ -91,7 +92,7 @@ export function NotificationProvider({ children }) {
         fetchNotifications()
 
         // Single socket connection for user-level events
-        const socket = io('http://localhost:5000')
+        const socket = io(SOCKET_URL)
         socketRef.current = socket
 
         socket.on('connect', () => {
@@ -127,7 +128,7 @@ export function NotificationProvider({ children }) {
         if (!user) return
         try {
             const token = localStorage.getItem('token')
-            await fetch('http://localhost:5000/api/v1/notifications/read-all', {
+            await fetch(`${API_BASE_URL}/api/v1/notifications/read-all`, {
                 method: 'PUT',
                 headers: {
                     Authorization: `Bearer ${token}`
@@ -145,7 +146,7 @@ export function NotificationProvider({ children }) {
         if (!user || !id) return
         try {
             const token = localStorage.getItem('token')
-            await fetch(`http://localhost:5000/api/v1/notifications/${id}/read`, {
+            await fetch(`${API_BASE_URL}/api/v1/notifications/${id}/read`, {
                 method: 'PUT',
                 headers: {
                     Authorization: `Bearer ${token}`
@@ -163,7 +164,7 @@ export function NotificationProvider({ children }) {
         if (!user || !id) return
         try {
             const token = localStorage.getItem('token')
-            await fetch(`http://localhost:5000/api/v1/notifications/${id}`, {
+            await fetch(`${API_BASE_URL}/api/v1/notifications/${id}`, {
                 method: 'DELETE',
                 headers: {
                     Authorization: `Bearer ${token}`
@@ -186,7 +187,7 @@ export function NotificationProvider({ children }) {
         if (!user) return
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch('http://localhost:5000/api/v1/notifications/test', {
+            const res = await fetch(`${API_BASE_URL}/api/v1/notifications/test`, {
                 method: 'POST',
                 headers: {
                     Authorization: `Bearer ${token}`

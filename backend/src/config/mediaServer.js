@@ -84,7 +84,7 @@ function writeEndlistToPlaylists(outputDir) {
     }
 }
 
-const FFMPEG_PATH = 'C:/Users/rajbh/ffmpeg-8.1/bin/ffmpeg.exe'
+const FFMPEG_PATH = process.env.FFMPEG_PATH || 'C:/Users/rajbh/ffmpeg-8.1/bin/ffmpeg.exe'
 
 // ── 2 alag Maps — yahi tha asli bug ────────────────────────────────────────────────
 //

@@ -1,6 +1,8 @@
 const express = require('express')
 const router = express.Router()
 const protect = require('../middlewares/auth.middleware')
+const validate = require('../middlewares/validate.middleware')
+const { updateProfileSchema } = require('../validators/user.validator')
 const jwt = require('jsonwebtoken')
 const { toggleFollow, getFollowStatus, getFollowingFeed, updateProfile, getChannelProfile } = require('../controllers/user.controller')
 
@@ -23,7 +25,7 @@ const optionalAuth = (req, res, next) => {
 router.get('/channel/:username', optionalAuth, getChannelProfile)
 
 // ── Profile Update Route ──────────────────────────────────────────
-router.put('/profile', protect, updateProfile)
+router.put('/profile', protect, validate(updateProfileSchema), updateProfile)
 
 // ── User Following Routes ─────────────────────────────────────────
 router.get('/following/feed', protect, getFollowingFeed)

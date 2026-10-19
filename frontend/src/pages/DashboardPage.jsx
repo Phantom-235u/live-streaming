@@ -22,6 +22,7 @@ import {
     Tv, Globe, ExternalLink, Sparkles, User as UserIcon
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { API_BASE_URL } from '../config/api'
 import BroadcastStudioModal from '../components/BroadcastStudioModal'
 import {
     BANNER_THEMES,
@@ -133,7 +134,7 @@ function DashboardPage() {
 
         try {
             const token = localStorage.getItem('token')
-            const res = await fetch('http://localhost:5000/api/v1/users/profile', {
+            const res = await fetch(`${API_BASE_URL}/api/v1/users/profile`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
@@ -184,7 +185,7 @@ function DashboardPage() {
             try {
                 // ?status nahi → sare streams (live + scheduled + ended)
                 // Kyunki dashboard pe apne SARE streams dikhane hain
-                const res = await fetch('http://localhost:5000/api/v1/streams', {
+                const res = await fetch(`${API_BASE_URL}/api/v1/streams`, {
                     headers: { Authorization: `Bearer ${token}` }
                 })
                 const data = await res.json()
@@ -208,7 +209,7 @@ function DashboardPage() {
         // 2. Aggregated Analytics fetch karo (MongoDB Aggregation API)
         async function fetchAnalytics() {
             try {
-                const res = await fetch('http://localhost:5000/api/v1/streams/analytics', {
+                const res = await fetch(`${API_BASE_URL}/api/v1/streams/analytics`, {
                     headers: { Authorization: `Bearer ${token}` }
                 })
                 const data = await res.json()
@@ -233,8 +234,8 @@ function DashboardPage() {
             const token = localStorage.getItem('token')
             // Scheduled ya ended streams seedha permanently delete hongi, live stream pehle end hogi
             const url = (stream.status === 'ended' || stream.status === 'scheduled')
-                ? `http://localhost:5000/api/v1/streams/${stream._id}?permanent=true`
-                : `http://localhost:5000/api/v1/streams/${stream._id}`
+                ? `${API_BASE_URL}/api/v1/streams/${stream._id}?permanent=true`
+                : `${API_BASE_URL}/api/v1/streams/${stream._id}`
 
             const res = await fetch(url, {
                 method: 'DELETE',
