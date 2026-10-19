@@ -3,6 +3,7 @@
 .env.local
 .env.production
 .env.*
+!.env.example
 
 # ─── Dependencies ────────────────────────────────────────────────
 **/node_modules/
@@ -54,3 +55,10 @@ frontend/public/hero-bg.mp4
 *.njsproj
 *.sln
 *.sw?
+
+# ─── Security Keys & Certificates ──────────────────────────────
+*.pem
+*.key
+
+# ─── Test Coverage ──────────────────────────────────────────────
+coverage/

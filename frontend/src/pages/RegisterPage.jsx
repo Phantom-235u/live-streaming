@@ -75,7 +75,24 @@ function RegisterPage() {
 
             <div className="auth-card">
                 {/* Brand */}
-                <div className="auth-brand">
+                <div className="auth-brand" onClick={() => navigate('/')} style={{ cursor: 'pointer' }}>
+                    <span className="navbar-logo-badge">
+                        <svg viewBox="0 0 36 36" width="30" height="30" fill="none">
+                            <defs>
+                                <linearGradient id="reg-sv-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stopColor="#8b5cf6" />
+                                    <stop offset="50%" stopColor="#7c3aed" />
+                                    <stop offset="100%" stopColor="#2563eb" />
+                                </linearGradient>
+                            </defs>
+                            <rect x="2" y="2" width="32" height="32" rx="9" fill="url(#reg-sv-bg)" />
+                            <rect x="2.5" y="2.5" width="31" height="31" rx="8.5" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />
+                            <path d="M9 13.5 C7.8 15.5 7.8 20.5 9 22.5" stroke="rgba(255,255,255,0.75)" strokeWidth="1.8" strokeLinecap="round" />
+                            <path d="M14.5 12.2 C14.5 11.4 15.4 10.9 16.1 11.3 L23.2 15.6 C23.9 16.0 23.9 17.0 23.2 17.4 L16.1 21.7 C15.4 22.1 14.5 21.6 14.5 20.8 Z" fill="#ffffff" />
+                            <circle cx="27" cy="9" r="3.5" fill="#ef4444" stroke="#0f0f13" strokeWidth="1.5" />
+                            <circle cx="27" cy="9" r="1.5" fill="#ffffff" />
+                        </svg>
+                    </span>
                     <span className="auth-brand-name">StreamVault</span>
                 </div>
 

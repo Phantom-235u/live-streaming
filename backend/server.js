@@ -12,6 +12,11 @@ const nms = require('./src/config/mediaServer')
 
 const logger = require('./src/utils/logger')
 
+if (!process.env.JWT_SECRET) {
+    logger.error('FATAL: JWT_SECRET environment variable is missing. Server refusing to start.')
+    process.exit(1)
+}
+
 const PORT = process.env.PORT || 5000;
 
 // http server banao — Express aur Socket.io dono isko share karenge
@@ -30,10 +35,15 @@ subClient.on('error', (err) => {
 })
 
 // Socket.io attach karo same server pe with Redis cluster adapter
+const allowedOrigins = process.env.CLIENT_URL
+    ? (process.env.CLIENT_URL.includes(',') ? process.env.CLIENT_URL.split(',').map(u => u.trim()) : [process.env.CLIENT_URL, 'http://localhost:5173'])
+    : '*'
+
 const io = new Server(server, {
     cors: {
-        origin: 'http://localhost:5173', // Vite frontend
-        methods: ['GET', 'POST']
+        origin: allowedOrigins,
+        methods: ['GET', 'POST'],
+        credentials: true
     },
     adapter: createAdapter(pubClient, subClient)
 })

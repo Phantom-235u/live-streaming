@@ -169,25 +169,37 @@ body {
 }
 
 .navbar-logo {
-    font-size: 1.5rem;
+    font-size: 1.45rem;
     font-weight: 800;
     color: #fff;
     cursor: pointer;
     letter-spacing: -0.5px;
-    animation: logoGlow 3s ease-in-out infinite;
     display: flex;
     align-items: center;
     gap: 10px;
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    user-select: none;
 }
 
-.navbar-logo::before {
-    content: '';
-    display: inline-block;
-    width: 24px;
-    height: 24px;
-    background: linear-gradient(135deg, #7c3aed, #a855f7);
-    border-radius: 6px;
-    box-shadow: 0 0 12px #7c3aed88;
+.navbar-logo:hover {
+    transform: translateY(-1px);
+}
+
+.navbar-logo-badge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 0 10px rgba(124, 58, 237, 0.55));
+    transition: all 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.navbar-logo:hover .navbar-logo-badge {
+    filter: drop-shadow(0 0 18px rgba(139, 92, 246, 0.9));
+    transform: scale(1.08) rotate(-3deg);
+}
+
+.navbar-logo-text {
+    animation: logoGlow 3s ease-in-out infinite;
 }
 
 @keyframes logoGlow {

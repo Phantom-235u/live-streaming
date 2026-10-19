@@ -1,0 +1,45 @@
+services:
+  # ── Backend Service (Express + Socket.io + RTMP + FFmpeg) ───────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: streamvault_backend
+    ports:
+      - "5000:5000"    # HTTP & Socket.io API
+      - "1935:1935"    # RTMP Ingest port for OBS
+    environment:
+      - PORT=5000
+      - MONGO_URI=mongodb://mongo:27017/livestream
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
+      - CLIENT_URL=${CLIENT_URL:-http://localhost:5173}
+      - FFMPEG_PATH=ffmpeg
+    depends_on:
+      - mongo
+      - redis
+    volumes:
+      - hls_data:/app/public/hls
+    restart: unless-stopped
+
+  # ── MongoDB Database ────────────────────────────────────────────────────
+  mongo:
+    image: mongo:7-jammy
+    container_name: streamvault_mongo
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+
+  # ── Redis Cache & Pub/Sub ───────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: streamvault_redis
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+volumes:
+  mongo_data:
+  redis_data:
+  hls_data:
+

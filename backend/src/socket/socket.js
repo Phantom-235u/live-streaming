@@ -3,7 +3,7 @@ const redisClient = require('../config/redis')
 const Stream = require('../models/stream.model')
 const User = require('../models/user.model')
 
-const FFMPEG_PATH = process.env.FFMPEG_PATH || 'C:/Users/rajbh/ffmpeg-8.1/bin/ffmpeg.exe'
+const FFMPEG_PATH = process.env.FFMPEG_PATH || 'ffmpeg'
 const activeWebcamStreams = new Map()
 
 let ioInstance = null

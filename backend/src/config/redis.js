@@ -6,15 +6,11 @@ dns.setServers(['8.8.8.8', '8.8.4.4'])
 
 const Redis = require('ioredis');
 
-const redisClient = new Redis({
-    host: process.env.REDIS_HOST,
-    port: parseInt(process.env.REDIS_PORT),
-    password: process.env.REDIS_PASSWORD,
+const redisOptions = {
     keepAlive: 10000,
     connectTimeout: 10000,
     maxRetriesPerRequest: 3,
     // Reconnect strategy: exponential backoff
-    // Agar connection drop ho toh zyada aggressive retry mat karo
     retryStrategy(times) {
         if (times > 10) {
             console.error('[Redis] Too many retries, giving up.')
@@ -22,7 +18,16 @@ const redisClient = new Redis({
         }
         return Math.min(times * 500, 5000) // 500ms, 1s, 1.5s... max 5s
     }
-})
+}
+
+const redisClient = process.env.REDIS_URL
+    ? new Redis(process.env.REDIS_URL, redisOptions)
+    : new Redis({
+        host: process.env.REDIS_HOST || '127.0.0.1',
+        port: parseInt(process.env.REDIS_PORT) || 6379,
+        password: process.env.REDIS_PASSWORD || undefined,
+        ...redisOptions
+    })
 
 redisClient.on('connect', () => {
     console.log(" Redis Connected successfully")
