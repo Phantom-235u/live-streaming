@@ -36,8 +36,11 @@ app.use('/hls', express.static(path.join(__dirname, '../public/hls'), {
     }
 }))
 
-// General API Rate Limiter — 100 requests per 15 min per IP
-app.use('/api/v1', apiLimiter)
+// General API Rate Limiter — skip /auth routes (they have their own authLimiter)
+app.use('/api/v1', (req, res, next) => {
+    if (req.path.startsWith('/auth')) return next()
+    return apiLimiter(req, res, next)
+})
 
 app.use('/api/v1/auth', authRouter)
 app.use('/api/v1/streams', streamRoutes)

@@ -82,9 +82,16 @@ const createRedisSlidingLimiter = ({ windowMs, limit, keyPrefix, message }) => {
  * Applied across all /api/v1 routes
  * 15 minutes rolling window, 100 requests max
  */
+const isDev = process.env.NODE_ENV !== 'production';
+
+/**
+ * 1. General API Sliding Window Limiter
+ * Applied across all /api/v1 routes
+ * Production: 100 req / 15 min | Development: 1000 req / 15 min
+ */
 const apiLimiter = createRedisSlidingLimiter({
     windowMs: 15 * 60 * 1000,
-    limit: 100,
+    limit: isDev ? 1000 : 100,
     keyPrefix: 'api',
     message: 'Too many requests from this IP, please try again after 15 minutes.'
 });
@@ -92,11 +99,11 @@ const apiLimiter = createRedisSlidingLimiter({
 /**
  * 2. Strict Auth Sliding Window Limiter
  * Applied to /api/v1/auth/login and /api/v1/auth/register
- * 15 minutes rolling window, 10 attempts max
+ * Production: 10 attempts / 15 min | Development: 100 attempts / 15 min
  */
 const authLimiter = createRedisSlidingLimiter({
     windowMs: 15 * 60 * 1000,
-    limit: 10,
+    limit: isDev ? 100 : 10,
     keyPrefix: 'auth',
     message: 'Too many authentication attempts from this IP, please try again after 15 minutes.'
 });
