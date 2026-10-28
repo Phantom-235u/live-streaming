@@ -86,6 +86,41 @@ function writeEndlistToPlaylists(outputDir) {
 
 const FFMPEG_PATH = process.env.FFMPEG_PATH || 'ffmpeg'
 
+// GPU (h264_nvenc) vs CPU (libx264) encoder selection
+// Set USE_CPU_ENCODER=true in docker-compose.yml or when running without NVIDIA GPU
+const USE_CPU = process.env.USE_CPU_ENCODER === 'true'
+console.log(`[FFmpeg] Encoder mode: ${USE_CPU ? 'CPU (libx264)' : 'GPU (h264_nvenc)'}`)
+
+// Returns the right set of video codec flags per rendition
+function videoCodecFlags(renditionIndex, bitrate, maxrate, bufsize, cq) {
+    if (USE_CPU) {
+        // libx264 CPU flags — works everywhere (Docker, Render, bare metal without GPU)
+        return [
+            `-c:v:${renditionIndex}`, 'libx264',
+            `-profile:v:${renditionIndex}`, 'main',
+            `-preset:v:${renditionIndex}`, 'veryfast',   // veryfast = good speed/quality balance
+            `-tune:v:${renditionIndex}`, 'zerolatency',
+            `-crf:v:${renditionIndex}`, String(cq),       // CRF ≈ CQ for libx264
+            `-b:v:${renditionIndex}`, bitrate,
+            `-maxrate:v:${renditionIndex}`, maxrate,
+            `-bufsize:v:${renditionIndex}`, bufsize,
+        ]
+    } else {
+        // h264_nvenc GPU flags — requires NVIDIA GPU on host
+        return [
+            `-c:v:${renditionIndex}`, 'h264_nvenc',
+            `-profile:v:${renditionIndex}`, 'main',
+            `-preset:v:${renditionIndex}`, 'p2',
+            `-tune:v:${renditionIndex}`, 'll',
+            `-rc:v:${renditionIndex}`, 'vbr',
+            `-cq:v:${renditionIndex}`, String(cq),
+            `-b:v:${renditionIndex}`, bitrate,
+            `-maxrate:v:${renditionIndex}`, maxrate,
+            `-bufsize:v:${renditionIndex}`, bufsize,
+        ]
+    }
+}
+
 // ── 2 alag Maps — yahi tha asli bug ────────────────────────────────────────────────
 //
 // activePublishers: OBS/broadcaster ka track (NMS se)
@@ -146,7 +181,8 @@ function spawnFFmpeg(streamKey, capturedStreamId, outputDir, restartCount = 0) {
 
     const ffmpeg = spawn(FFMPEG_PATH, [
         // ── INPUT ────────────────────────────────────────────────────────────────
-        '-hwaccel', 'auto',   // GPU se decode karo (DXVA2/CUDA) — CPU load kam
+        // hwaccel only works when GPU is available; ignored silently on CPU mode
+        ...(USE_CPU ? [] : ['-hwaccel', 'auto']),
         '-i', `rtmp://localhost/live/${streamKey}`,
 
         // ── FILTER COMPLEX: 3 Renditions (1080p, 720p, 480p) + Thumbnail ─────────
@@ -175,39 +211,15 @@ function spawnFFmpeg(streamKey, capturedStreamId, outputDir, restartCount = 0) {
         '-map', '[v2]',
         '-map', '0:a?',
 
-        // ── VIDEO CODEC & BITRATES (NVENC GPU) ───────────────────────────────────
+        // ── VIDEO CODEC & BITRATES (auto-selected based on USE_CPU_ENCODER) ───────
         // Rendition 0: 1080p Source High (~3000 kbps)
-        '-c:v:0', 'h264_nvenc',
-        '-profile:v:0', 'main',
-        '-preset:v:0', 'p2',
-        '-tune:v:0', 'll',
-        '-rc:v:0', 'vbr',
-        '-cq:v:0', '26',
-        '-b:v:0', '3000k',
-        '-maxrate:v:0', '3500k',
-        '-bufsize:v:0', '5000k',
+        ...videoCodecFlags(0, '3000k', '3500k', '5000k', 26),
 
         // Rendition 1: 720p Medium (~1600 kbps)
-        '-c:v:1', 'h264_nvenc',
-        '-profile:v:1', 'main',
-        '-preset:v:1', 'p2',
-        '-tune:v:1', 'll',
-        '-rc:v:1', 'vbr',
-        '-cq:v:1', '28',
-        '-b:v:1', '1600k',
-        '-maxrate:v:1', '2000k',
-        '-bufsize:v:1', '3000k',
+        ...videoCodecFlags(1, '1600k', '2000k', '3000k', 28),
 
         // Rendition 2: 480p Low (~700 kbps)
-        '-c:v:2', 'h264_nvenc',
-        '-profile:v:2', 'main',
-        '-preset:v:2', 'p2',
-        '-tune:v:2', 'll',
-        '-rc:v:2', 'vbr',
-        '-cq:v:2', '30',
-        '-b:v:2', '700k',
-        '-maxrate:v:2', '900k',
-        '-bufsize:v:2', '1500k',
+        ...videoCodecFlags(2, '700k', '900k', '1500k', 30),
 
         // ── AUDIO CODEC ──────────────────────────────────────────────────────────
         '-c:a', 'aac',

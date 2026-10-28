@@ -15,6 +15,7 @@ services:
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
       - CLIENT_URL=${CLIENT_URL:-http://localhost:5173}
       - FFMPEG_PATH=ffmpeg
+      - USE_CPU_ENCODER=true    # Docker has no GPU access; use libx264 CPU encoder
     depends_on:
       - mongo
       - redis
