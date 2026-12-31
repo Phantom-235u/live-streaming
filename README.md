@@ -7,7 +7,7 @@
 [![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose%209-47A248?logo=mongodb&logoColor=white)](https://mongodb.com)
 [![Redis](https://img.shields.io/badge/Redis-ioredis-DC382D?logo=redis&logoColor=white)](https://redis.io)
 [![Socket.io](https://img.shields.io/badge/Socket.io-v4-010101?logo=socket.io)](https://socket.io)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: Non-Commercial](https://img.shields.io/badge/License-Non--Commercial-orange.svg)](LICENSE)
 
 ---
 
@@ -287,4 +287,4 @@ docker compose up -d
 
 ## 📄 License
 
-MIT © 2026 Raj (Phantom-235u)
+Non-Commercial License © 2026 Raj (Phantom-235u) — see [LICENSE](LICENSE) for details. Free for personal, educational, and portfolio use; commercial use requires written permission.
